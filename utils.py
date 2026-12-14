@@ -115,7 +115,7 @@ def _format_lap_distance(dist_meters):
     return f"{int(round(dist_m))}m"
 
 
-def _format_5km_segments(laps):
+def _format_5km_segments(laps, include_eph=False):
     """將超過 20 圈的長距離活動彙整為每 5km 區段摘要，避免全馬/百K超馬撐爆 Telegram 訊息"""
     segments = []
     cur_laps = []
@@ -144,20 +144,26 @@ def _format_5km_segments(laps):
         cad_num = sum(float(l.get("averageRunCadence") or 0) * float(l.get("duration") or 0) for l in seg_laps if l.get("averageRunCadence"))
         cad_den = sum(float(l.get("duration") or 0) for l in seg_laps if l.get("averageRunCadence"))
         avg_cad = int(round(cad_num / cad_den)) if cad_den > 0 else 0
-        elev_gain = int(round(sum(float(l.get("elevationGain") or 0) for l in seg_laps)))
+        elev_raw = sum(float(l.get("elevationGain") or 0) for l in seg_laps)
+        elev_gain = int(round(elev_raw))
         end_km = start_km + seg_dist / 1000.0
+        eph_suffix = ""
+        if include_eph and seg_dur > 0:
+            seg_ep = (seg_dist / 1000.0) + (elev_raw / 100.0)
+            seg_eph = seg_ep / (seg_dur / 3600.0)
+            eph_suffix = f" | {seg_eph:.1f} EPH"
         lines.append(
-            f"  - {start_km:.1f}~{end_km:.1f}km: {_format_lap_distance(seg_dist)} | {format_pace(avg_spd)} | {avg_hr}bpm | +{elev_gain}m | {avg_cad}spm | {format_duration(seg_dur)}"
+            f"  - {start_km:.1f}~{end_km:.1f}km: {_format_lap_distance(seg_dist)} | {format_pace(avg_spd)} | {avg_hr}bpm | +{elev_gain}m | {avg_cad}spm | {format_duration(seg_dur)}{eph_suffix}"
         )
     return "\n".join(lines)
 
 
-def format_laps_table(laps, group_5km_above=20):
+def format_laps_table(laps, group_5km_above=20, include_eph=False):
     """格式化分圈細節清單（<=20 圈逐圈條列；>20 圈改為每 5km 區段彙整）"""
     if not laps:
         return ""
     if group_5km_above and len(laps) > group_5km_above:
-        return _format_5km_segments(laps)
+        return _format_5km_segments(laps, include_eph=include_eph)
 
     lines = ["[分圈細節 (距離 | 配速 | 心率 | 海拔上升 | 步頻 | 總時間)]"]
     for lap in laps:
@@ -945,6 +951,110 @@ def format_form_fatigue(form_data):
     if "cad1" in form_data:
         parts.append(f"步頻 {form_data['cad1']}→{form_data['cad2']}spm ({form_data['cad_delta']:+d})")
     return f"🦵 【前後半程跑姿退化對比】: {' | '.join(parts)}" if parts else ""
+
+
+def calculate_ep_eph(activity, detail=None):
+    """僅針對越野跑或具顯著爬升跑步活動計算 EP (Effort Point) 與 EPH（平路回傳 None 避免噪訊）"""
+    if not isinstance(activity, dict):
+        return None
+    type_key = str((activity.get("activityType") or {}).get("typeKey") or "").lower()
+    if "run" not in type_key or "treadmill" in type_key:
+        return None
+
+    dist_km = float(activity.get("distance") or 0) / 1000.0
+    if dist_km <= 0:
+        return None
+
+    s_dto = (detail or {}).get("summaryDTO") or {} if isinstance(detail, dict) else {}
+    gain_val = s_dto.get("elevationGain") if s_dto.get("elevationGain") is not None else activity.get("elevationGain")
+    gain_m = max(0.0, float(gain_val or 0))
+
+    is_trail = "trail" in type_key
+    is_hilly = gain_m >= 200.0 or (dist_km >= 5.0 and (gain_m / dist_km) >= 10.0)
+    if not (is_trail or is_hilly):
+        return None
+
+    dur_sec = float(activity.get("duration") or 0)
+    moving_sec = float(activity.get("movingDuration") or 0)
+    elapsed_sec = float(s_dto.get("elapsedDuration") or activity.get("elapsedDuration") or dur_sec)
+    total_sec = elapsed_sec if elapsed_sec > 0 else dur_sec
+    if total_sec <= 0 and moving_sec <= 0:
+        return None
+
+    ep = round(dist_km + gain_m / 100.0, 1)
+    eph_total = round(ep / (total_sec / 3600.0), 1) if total_sec > 0 else None
+    eph_moving = round(ep / (moving_sec / 3600.0), 1) if moving_sec > 0 else None
+    return {
+        "ep": ep,
+        "eph_total": eph_total,
+        "eph_moving": eph_moving,
+        "is_trail": is_trail,
+    }
+
+
+def format_ep_eph(ep_data):
+    """格式化單場爬升效率 (EP / EPH)"""
+    if not ep_data:
+        return ""
+    ep = ep_data["ep"]
+    et = ep_data.get("eph_total")
+    em = ep_data.get("eph_moving")
+    if et is not None and em is not None and abs(em - et) >= 0.2:
+        eph_str = f"EPH {et:.1f} (移動 {em:.1f})"
+    elif et is not None:
+        eph_str = f"EPH {et:.1f}"
+    elif em is not None:
+        eph_str = f"EPH {em:.1f}"
+    else:
+        eph_str = ""
+    return f"⛰️ 爬升效率: EP {ep:.1f} | {eph_str}" if eph_str else f"⛰️ 爬升效率: EP {ep:.1f}"
+
+
+def calculate_eph_baseline(activities, days=28, reference_now=None):
+    """統計近 N 日內符合越野/顯著爬升條件之跑步平均 EPH 基準（僅供 AI 評估參考）"""
+    if not activities:
+        return None
+    ref_date = (reference_now or get_local_now()).date()
+    cutoff = ref_date - datetime.timedelta(days=days)
+
+    entries = []
+    for act in activities:
+        t_str = str(act.get("startTimeLocal") or "")[:10]
+        if not t_str:
+            continue
+        try:
+            d = datetime.date.fromisoformat(t_str)
+        except ValueError:
+            continue
+        if d < cutoff or d >= ref_date:
+            continue
+        res = calculate_ep_eph(act)
+        if res and res.get("eph_total") is not None:
+            entries.append(res)
+
+    if not entries:
+        return None
+    ephs = [e["eph_total"] for e in entries]
+    eps = [e["ep"] for e in entries]
+    return {
+        "count": len(entries),
+        "avg_eph": round(sum(ephs) / len(ephs), 1),
+        "min_eph": round(min(ephs), 1),
+        "max_eph": round(max(ephs), 1),
+        "max_ep": round(max(eps), 1),
+    }
+
+
+def format_eph_baseline(baseline):
+    """格式化近 28 日越野/爬坡 EPH 基準摘要"""
+    if not baseline:
+        return ""
+    if baseline["count"] == 1:
+        return f"⛰️ 【近28日越野/爬坡 EPH 基準 (1 場)】: 均 {baseline['avg_eph']:.1f} EPH (單場 EP {baseline['max_ep']:.1f})"
+    return (
+        f"⛰️ 【近28日越野/爬坡 EPH 基準 ({baseline['count']} 場)】: "
+        f"均 {baseline['avg_eph']:.1f} EPH (區間 {baseline['min_eph']:.1f}~{baseline['max_eph']:.1f} | 最高單場 EP {baseline['max_ep']:.1f})"
+    )
 
 def _format_race_label(race):
     """格式化單場賽事名稱與距離摘要"""

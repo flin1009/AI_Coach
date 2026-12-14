@@ -42,7 +42,11 @@ from utils import (
     format_interval_splits,
     calculate_form_fatigue,
     format_form_fatigue,
-    format_te_label
+    format_te_label,
+    calculate_ep_eph,
+    format_ep_eph,
+    calculate_eph_baseline,
+    format_eph_baseline
 )
 from weather_service import (
     get_open_meteo_weather,
@@ -137,6 +141,7 @@ def _build_shared_context_blocks(
     today_forecast_str,
     acwr_data,
     mileage_data,
+    ai_extra_blocks=None,
 ):
     """分別組裝「Telegram 手機精簡版」與「Gemini AI 完整上下文版」的共用前段區塊"""
     header = [title_str, f"📅 報告日期：{today_label} | 分析標的：昨日 {yesterday_label}", bg_line]
@@ -152,6 +157,10 @@ def _build_shared_context_blocks(
             lines.extend([vo2_trend_str, "-" * 30])
         if include_ai_extras and hr_zone_profile_str:
             lines.extend([hr_zone_profile_str, "-" * 30])
+        if include_ai_extras and ai_extra_blocks:
+            for extra_blk in ai_extra_blocks:
+                if extra_blk:
+                    lines.extend([extra_blk, "-" * 30])
         for race_blk in (yesterday_races_str, recent_races_str, races_str):
             if race_blk:
                 lines.extend([race_blk, "-" * 30])
@@ -256,6 +265,9 @@ def run_main_task():
             activity_pool, reference_now=local_now
         )
         display_history = history_acts[:ACTIVITIES_COUNT]
+        eph_baseline = calculate_eph_baseline(history_acts, days=28, reference_now=local_now)
+        eph_baseline_str = format_eph_baseline(eph_baseline)
+        ai_extra_blocks = [eph_baseline_str] if eph_baseline_str else None
 
         display_best = best_model.replace("models/", "") if best_model else "unknown"
         vo2_bg_suffix = ""
@@ -291,6 +303,7 @@ def run_main_task():
                 today_forecast_str=today_forecast_str,
                 acwr_data=acwr_data,
                 mileage_data=mileage_data,
+                ai_extra_blocks=ai_extra_blocks,
             )
 
             stats_block = [
@@ -374,6 +387,7 @@ def run_main_task():
             today_forecast_str=today_forecast_str,
             acwr_data=acwr_data,
             mileage_data=mileage_data,
+            ai_extra_blocks=ai_extra_blocks,
         )
 
         # 5. 近期訓練脈絡 (截至昨日之歷程簡要列表) 與昨日賽事判定
@@ -567,10 +581,18 @@ def run_main_task():
         if interval_str:
             entry += f"\n{interval_str}"
 
+        ep_eph_data = calculate_ep_eph(latest_act, detail=act_detail)
+        ep_eph_str = format_ep_eph(ep_eph_data)
+        if ep_eph_str:
+            entry += f"\n{ep_eph_str}"
+
         decoupling_data = None
+        tg_laps_str = ""
+        ai_laps_str = ""
         if laps:
-            laps_str = format_laps_table(laps)
-            entry += f"\n{laps_str}"
+            tg_laps_str = format_laps_table(laps)
+            ai_laps_str = format_laps_table(laps, include_eph=bool(ep_eph_data))
+            entry += f"\n{tg_laps_str}"
 
             # 計算有氧解耦率 (Decoupling %)
             decoupling_data = calculate_aerobic_decoupling(laps)
@@ -588,6 +610,8 @@ def run_main_task():
         tg_report.append("=" * 30)
 
         ai_entry = entry.replace(te_str, te_str + ai_te_extra, 1) if ai_te_extra else entry
+        if ai_laps_str and ai_laps_str != tg_laps_str:
+            ai_entry = ai_entry.replace(tg_laps_str, ai_laps_str, 1)
         ai_report.append(ai_entry)
         ai_report.append("=" * 30)
 

@@ -193,7 +193,11 @@ class TestUtils(unittest.TestCase):
         self.assertIn("每5km彙整，共 43 圈", grouped_text)
         self.assertIn("0.0~5.0km:", grouped_text)
         self.assertIn("5.0~10.0km:", grouped_text)
+        self.assertNotIn("EPH", grouped_text)
         self.assertNotIn("L42:", grouped_text)
+
+        grouped_ai = utils.format_laps_table(marathon_laps, include_eph=True)
+        self.assertIn("EPH", grouped_ai)
 
     def test_format_recovery_metrics_compact_hides_normal_spo2_and_alerts_on_low(self):
         normal_rec = {
@@ -887,6 +891,56 @@ class TestGarminService(unittest.TestCase):
         sess = garmin_service.fetch_activity_fit_session(client, 999)
         self.assertEqual(sess, {"workout_rpe": 7.0, "workout_feel": "good"})
 
+    def test_ep_eph_trail_hilly_and_baseline_filtering(self):
+        # 平路慢跑不觸發 EP/EPH，避免製造噪訊
+        flat_run = {
+            "activityType": {"typeKey": "running"},
+            "distance": 10000,
+            "duration": 3600,
+            "movingDuration": 3550,
+            "elevationGain": 25,
+            "startTimeLocal": "2026-12-10 06:00:00",
+        }
+        self.assertIsNone(utils.calculate_ep_eph(flat_run))
+
+        # 越野跑或高爬升長距離觸發 EP/EPH
+        trail_run = {
+            "activityType": {"typeKey": "trail_running"},
+            "distance": 20000,
+            "duration": 12600,
+            "movingDuration": 12000,
+            "elevationGain": 800,
+            "startTimeLocal": "2026-12-08 06:00:00",
+        }
+        trail_res = utils.calculate_ep_eph(trail_run)
+        self.assertIsNotNone(trail_res)
+        self.assertEqual(trail_res["ep"], 28.0)
+        self.assertEqual(trail_res["eph_total"], 8.0)
+        self.assertEqual(trail_res["eph_moving"], 8.4)
+        self.assertIn("EP 28.0 | EPH 8.0 (移動 8.4)", utils.format_ep_eph(trail_res))
+
+        hilly_mara = {
+            "activityType": {"typeKey": "running"},
+            "distance": 42370,
+            "duration": 18288,
+            "movingDuration": 16614,
+            "elevationGain": 262,
+            "startTimeLocal": "2026-12-13 05:14:42",
+        }
+        mara_res = utils.calculate_ep_eph(hilly_mara)
+        self.assertEqual(mara_res["ep"], 45.0)
+        self.assertEqual(mara_res["eph_total"], 8.9)
+        self.assertEqual(mara_res["eph_moving"], 9.8)
+
+        baseline = utils.calculate_eph_baseline(
+            [flat_run, trail_run, hilly_mara],
+            days=28,
+            reference_now=datetime.datetime(2026, 12, 14, 4, 0, 0),
+        )
+        self.assertEqual(baseline["count"], 2)
+        self.assertEqual(baseline["max_ep"], 45.0)
+        self.assertIn("均 8.4 EPH (區間 8.0~8.9 | 最高單場 EP 45.0)", utils.format_eph_baseline(baseline))
+
 
 class TestWeatherService(unittest.TestCase):
     def test_get_open_meteo_weather_no_false_fallback_on_missing_timestamp(self):
@@ -1430,6 +1484,7 @@ class TestMainFlow(unittest.TestCase):
                 "maxHR": 168,
                 "avgPower": 216,
                 "maxPower": 373,
+                "elevationGain": 262.0,
                 "calories": 3129,
             }
         ]
@@ -1514,9 +1569,12 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("移動 4h37m / 總計 5h05m (停等 31.2m)", msg)
         self.assertIn("主效益: 乳酸閾值", msg)
         self.assertNotIn("LACTATE_THRESHOLD", msg)
+        self.assertIn("⛰️ 爬升效率: EP 45.0 | EPH 8.8 (移動 9.8)", msg)
+        self.assertNotIn("近28日越野/爬坡 EPH 基準", msg)
         self.assertIn("主課表/Active: 4段 | 4.00km", msg)
         # AI 完整上下文保留詳細手錶心率區間與負荷代碼供判讀
         self.assertIn("手錶跑步心率區間 (HR_RESERVE | LTHR 162 | Max 180 bpm)", ai_input)
+        self.assertIn("⛰️ 【近28日越野/爬坡 EPH 基準", ai_input)
         self.assertIn("OVERREACHING_14", ai_input)
         self.assertIn("LACTATE_THRESHOLD", ai_input)
 
