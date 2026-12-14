@@ -41,7 +41,8 @@ from utils import (
     format_vo2max_trend,
     format_interval_splits,
     calculate_form_fatigue,
-    format_form_fatigue
+    format_form_fatigue,
+    format_te_label
 )
 from weather_service import (
     get_open_meteo_weather,
@@ -93,6 +94,19 @@ def _append_api_key_reminder(message_text, reference_now=None):
     if reminder:
         return f"{message_text}\n\n{'-' * 30}\n{reminder}"
     return message_text
+
+
+def _format_minutes_compact(seconds):
+    """秒數轉易讀分鐘或時分（<60m 顯示 XX.Xm，>=60m 顯示 XhXXm）"""
+    sec = max(0.0, float(seconds or 0))
+    if sec >= 3600:
+        h = int(sec // 3600)
+        m = int(round((sec % 3600) / 60.0))
+        if m == 60:
+            h += 1
+            m = 0
+        return f"{h}h{m:02d}m"
+    return f"{sec / 60.0:.1f}m"
 
 
 def _format_acwr_lines(acwr_data, mileage_data):
@@ -394,10 +408,10 @@ def run_main_task():
         moving_sec = float(latest_act.get('movingDuration', 0) or 0)
         dur_sec = float(latest_act.get('duration', 0) or 0)
         elapsed_sec = float(s_dto.get('elapsedDuration') or latest_act.get('elapsedDuration') or dur_sec)
-        time_line = f"\n時間: 移動 {moving_sec/60:.1f}m / 總計 {dur_sec/60:.1f}m"
+        time_line = f"\n時間: 移動 {_format_minutes_compact(moving_sec)} / 總計 {_format_minutes_compact(dur_sec)}"
         pause_sec = max(0.0, elapsed_sec - moving_sec)
         if pause_sec >= 30:
-            time_line += f" (停等 {pause_sec/60:.1f}m)"
+            time_line += f" (停等 {_format_minutes_compact(pause_sec)})"
         entry += time_line
         pace_line = f"\n配速: 平均 {format_pace(latest_act.get('averageSpeed',0))} | 最佳 {format_pace(latest_act.get('maxSpeed',0))}"
         gap_speed = s_dto.get('avgGradeAdjustedSpeed') or latest_act.get('avgGradeAdjustedSpeed')
@@ -465,12 +479,14 @@ def run_main_task():
         
         te_str = f"\nTE: 有氧 {te_aerobic:.1f} / 無氧 {te_anaerobic:.1f}"
         if te_label:
-            te_str += f" | 主效益: {te_label}"
+            te_str += f" | 主效益: {format_te_label(te_label)}"
         if act_load:
             te_str += f" | 負荷: {int(act_load)}"
         # 手機端精簡版不重複顯示單筆 VO2Max（已合併至上方背景行）與英文代碼，完整保留給 AI 上下文
         te_msg = s_dto.get('aerobicTrainingEffectMessage') or latest_act.get('aerobicTrainingEffectMessage')
         ai_te_extra = ""
+        if te_label:
+            ai_te_extra += f" [{te_label}]"
         if te_msg:
             ai_te_extra += f" ({te_msg})"
         if vo2_val:

@@ -812,8 +812,6 @@ def format_aerobic_decoupling(decoupling_data):
 
     lines.append(f"  - 前半程 vs 後半程心率: {decoupling_data['hr1']} bpm → {decoupling_data['hr2']} bpm")
     lines.append(f"  - 解耦漂移率: {sign}{d_pct}% ({decoupling_data['status_desc']})")
-    if not decoupling_data.get("is_steady_state", True):
-        lines.append("  - 備註: 偵測到各圈配速落差較大 (間歇/變速課表)，前後半程心率漂移數值僅供參考。")
     return "\n".join(lines)
 
 
@@ -900,18 +898,39 @@ def calculate_form_fatigue(laps):
 
     res = {}
     if gct1 is not None and gct2 is not None:
-        res["gct1"] = int(round(gct1))
-        res["gct2"] = int(round(gct2))
-        res["gct_delta"] = int(round(gct2 - gct1))
+        g1, g2 = int(round(gct1)), int(round(gct2))
+        res["gct1"] = g1
+        res["gct2"] = g2
+        res["gct_delta"] = g2 - g1
     if bal1 is not None and bal2 is not None:
-        res["bal1"] = round(bal1, 1)
-        res["bal2"] = round(bal2, 1)
-        res["bal_delta"] = round(bal2 - bal1, 1)
+        b1, b2 = round(bal1, 1), round(bal2, 1)
+        res["bal1"] = b1
+        res["bal2"] = b2
+        res["bal_delta"] = round(b2 - b1, 1)
     if cad1 is not None and cad2 is not None:
-        res["cad1"] = int(round(cad1))
-        res["cad2"] = int(round(cad2))
-        res["cad_delta"] = int(round(cad2 - cad1))
+        c1, c2 = int(round(cad1)), int(round(cad2))
+        res["cad1"] = c1
+        res["cad2"] = c2
+        res["cad_delta"] = c2 - c1
     return res if res else None
+
+
+def format_te_label(te_label):
+    """將 Garmin 英文訓練主效益代碼轉為易讀中文名稱"""
+    if not te_label:
+        return ""
+    key = str(te_label).strip().upper()
+    mapping = {
+        "RECOVERY": "恢復",
+        "AEROBIC_BASE": "有氧基礎",
+        "TEMPO": "節奏耐力",
+        "LACTATE_THRESHOLD": "乳酸閾值",
+        "VO2MAX": "最大攝氧量",
+        "ANAEROBIC_CAPACITY": "無氧耐力",
+        "SPEED": "無氧速度",
+        "NO_BENEFIT": "無明顯效益",
+    }
+    return mapping.get(key, str(te_label))
 
 
 def format_form_fatigue(form_data):

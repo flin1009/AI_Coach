@@ -817,6 +817,26 @@ class TestGarminService(unittest.TestCase):
         self.assertIn("左腳平衡 50.1%→51.5% (+1.4%)", form_str)
         self.assertIn("步頻 176→172spm (-4)", form_str)
 
+        # 四捨五入差值一致性檢查（260.4→262.8 顯示 260→263 時差值應為 +3ms 而非 +2ms）
+        rounding_laps = [
+            {"distance": 1000, "duration": 300, "groundContactTime": 260.4},
+            {"distance": 1000, "duration": 300, "groundContactTime": 260.4},
+            {"distance": 1000, "duration": 300, "groundContactTime": 262.8},
+            {"distance": 1000, "duration": 300, "groundContactTime": 262.8},
+        ]
+        rounding_form = utils.calculate_form_fatigue(rounding_laps)
+        self.assertEqual(rounding_form["gct_delta"], 3)
+        self.assertIn("260→263ms (+3ms)", utils.format_form_fatigue(rounding_form))
+        self.assertEqual(utils.format_te_label("LACTATE_THRESHOLD"), "乳酸閾值")
+        dec_text = utils.format_aerobic_decoupling({
+            "decoupling_pct": 16.2,
+            "hr1": 134,
+            "hr2": 151,
+            "status_desc": "顯著解耦 [非穩態/間歇課表僅供參考]",
+            "is_steady_state": False,
+        })
+        self.assertNotIn("備註:", dec_text)
+
         split_str = utils.format_interval_splits([
             {"splitType": "INTERVAL_ACTIVE", "noOfSplits": 6, "distance": 6000, "averageSpeed": 4.0, "averageHR": 168, "averagePower": 295},
             {"splitType": "INTERVAL_REST", "noOfSplits": 6, "distance": 1200, "averageSpeed": 2.0, "averageHR": 132},
@@ -1425,6 +1445,7 @@ class TestMainFlow(unittest.TestCase):
                 "minAvailableStamina": 10,
                 "differenceBodyBattery": -28,
                 "waterEstimated": 4286,
+                "trainingEffectLabel": "LACTATE_THRESHOLD",
                 "aerobicTrainingEffectMessage": "OVERREACHING_14",
             },
             "splitSummaries": [
@@ -1490,11 +1511,14 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("電量 -28%", msg)
         self.assertIn("流汗失水 4286mL", msg)
         self.assertIn("海拔範圍 48~187m", msg)
-        self.assertIn("停等 31.2m", msg)
+        self.assertIn("移動 4h37m / 總計 5h05m (停等 31.2m)", msg)
+        self.assertIn("主效益: 乳酸閾值", msg)
+        self.assertNotIn("LACTATE_THRESHOLD", msg)
         self.assertIn("主課表/Active: 4段 | 4.00km", msg)
         # AI 完整上下文保留詳細手錶心率區間與負荷代碼供判讀
         self.assertIn("手錶跑步心率區間 (HR_RESERVE | LTHR 162 | Max 180 bpm)", ai_input)
         self.assertIn("OVERREACHING_14", ai_input)
+        self.assertIn("LACTATE_THRESHOLD", ai_input)
 
 
 if __name__ == "__main__":
