@@ -352,10 +352,19 @@ class GarminPersonalApiClient:
         try:
             end_dt = datetime.date.fromisoformat(str(target_date)[:10])
             start_dt = end_dt - datetime.timedelta(days=1)
-            summaries = self._get_json(
+            raw_summaries = self._get_json(
                 "/sleep-service/sleep/dailySleepSummariesByDate",
                 params={"startDate": start_dt.isoformat(), "endDate": end_dt.isoformat()},
             )
+            if isinstance(raw_summaries, dict):
+                summaries = (
+                    raw_summaries.get("dailySleepSummaries")
+                    or raw_summaries.get("sleepSummaries")
+                    or raw_summaries.get("data")
+                    or []
+                )
+            else:
+                summaries = raw_summaries
             if isinstance(summaries, list) and summaries:
                 valid = [
                     s for s in summaries
@@ -367,12 +376,13 @@ class GarminPersonalApiClient:
         except Exception:
             pass
 
-        try:
-            single = self._get_json("/sleep-service/sleep/dailySleep", params={"calendarDate": target_date})
-            if isinstance(single, dict) and single:
-                return single if "dailySleepDTO" in single else {"dailySleepDTO": single}
-        except Exception:
-            pass
+        for param_key in ("calendarDate", "date"):
+            try:
+                single = self._get_json("/sleep-service/sleep/dailySleep", params={param_key: target_date})
+                if isinstance(single, dict) and single:
+                    return single if "dailySleepDTO" in single else {"dailySleepDTO": single}
+            except Exception:
+                continue
         return {}
 
     def get_hr_zone_profile(self, sport="RUNNING"):

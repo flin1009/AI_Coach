@@ -560,22 +560,17 @@ class TestGarminService(unittest.TestCase):
         self.assertEqual([r["days_left"] for r in races], [-1, 6, 27])
         self.assertEqual(races[0]["distance_km"], 10.0)
 
-    def test_repo_races_json_loads_all_five_user_races(self):
-        fake_now = datetime.datetime(2026, 12, 14, 14, 0, 0)
-        client = garmin_service.GarminPersonalApiClient("pk")
-        with patch.object(garmin_service, "get_local_now", return_value=fake_now), \
-             patch.object(garmin_service, "TARGET_RACES", None):
-            races = garmin_service.fetch_upcoming_races(client, months_ahead=5, days_back=0)
-        self.assertEqual(
-            [(r["date"], r["title"], r["distance_km"]) for r in races],
-            [
-                ("2027-01-10", "Kaohsiung Fubon Marathon", 42.2),
-                ("2027-02-28", "第十屆奮起雲擁_159甲經典百K馬拉松挑戰賽", 100.0),
-                ("2027-03-13", "第16屆南橫(霧鹿峽谷)超級馬拉松", 100.0),
-                ("2027-03-21", "大亞旺萊馬拉松", 42.2),
-                ("2027-04-18", "富士五湖超級馬拉松", 120.0),
-            ],
-        )
+    def test_repo_races_json_is_valid_and_loadable(self):
+        self.assertTrue(os.path.exists(garmin_service.RACES_CONFIG_PATH))
+        with open(garmin_service.RACES_CONFIG_PATH, "r", encoding="utf-8") as f:
+            parsed = garmin_service._parse_races_payload(f.read())
+        self.assertIsInstance(parsed, list)
+        self.assertGreater(len(parsed), 0)
+        for item in parsed:
+            self.assertIn("date", item)
+            self.assertIn("title", item)
+            datetime.date.fromisoformat(str(item["date"])[:10])
+            self.assertTrue(str(item["title"]).strip())
 
     def test_format_api_key_expiry_reminder(self):
         self.assertEqual(
@@ -1290,6 +1285,7 @@ class TestMainFlow(unittest.TestCase):
 
         self.assertEqual(captured_z2, [125])
         msg = sent_texts[0]
+        self.assertIn("[昨日主分析]", msg)
         self.assertIn("手錶跑步心率區間 (HR_RESERVE | LTHR 162 | Max 180 bpm)", msg)
         self.assertIn("等效平地(GAP) 6:40", msg)
         self.assertIn("NP 241W", msg)

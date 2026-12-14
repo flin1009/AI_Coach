@@ -324,7 +324,10 @@ def run_main_task():
         is_yesterday_race, yesterday_race_note = format_yesterday_race_context(primary_act, yesterday_races)
         report.append(f"📋 【近期訓練歷程 (截至昨日，近 {len(display_history)} 筆摘要)】")
         for act in display_history:
-            if act is primary_act:
+            is_primary = act is primary_act or (
+                act.get("activityId") is not None and act.get("activityId") == primary_act.get("activityId")
+            )
+            if is_primary:
                 tag = " [昨日主分析 | 正式賽事]" if is_yesterday_race else " [昨日主分析]"
             else:
                 tag = ""
