@@ -184,6 +184,48 @@ class TestUtils(unittest.TestCase):
         self.assertIn("L01: 1.00km |", laps_text)
         self.assertIn("L02: 195m |", laps_text)
 
+        # > 20 圈自動彙整為每 5km 區段，避免全馬/百K爆版
+        marathon_laps = [
+            {"lapIndex": i, "distance": 1000, "averageSpeed": 3.33, "averageHR": 150, "elevationGain": 5, "averageRunCadence": 176, "duration": 300}
+            for i in range(42)
+        ] + [{"lapIndex": 42, "distance": 195, "averageSpeed": 3.50, "averageHR": 162, "elevationGain": 0, "averageRunCadence": 180, "duration": 56}]
+        grouped_text = utils.format_laps_table(marathon_laps)
+        self.assertIn("每5km彙整，共 43 圈", grouped_text)
+        self.assertIn("0~5.0km:", grouped_text)
+        self.assertNotIn("L42:", grouped_text)
+
+    def test_format_recovery_metrics_compact_hides_normal_spo2_and_alerts_on_low(self):
+        normal_rec = {
+            "resting_hr": 52,
+            "resting_hr_7d_avg": 51,
+            "body_battery_wake": 84,
+            "body_battery": 60,
+            "stress_avg": 25,
+            "hrv_last_night": 55,
+            "hrv_5min_high": 80,
+            "hrv_status": "BALANCED",
+            "hrv_trend_desc": "連升 2 天",
+            "sleep_seconds": 26100,
+            "sleep_score": 85,
+            "sleep_deep_seconds": 5400,
+            "sleep_rem_seconds": 5400,
+            "sleep_respiration": 14.0,
+            "spo2_avg": 96.0,
+            "spo2_min": 91,
+            "daily_steps": 9000,
+        }
+        compact_normal = utils.format_recovery_metrics(normal_rec, compact=True)
+        self.assertIn("RHR 52 (7d 51)", compact_normal)
+        self.assertIn("深睡 1h 30m + REM 1h 30m", compact_normal)
+        self.assertNotIn("最高5m", compact_normal)
+        self.assertNotIn("呼吸", compact_normal)
+        self.assertNotIn("血氧", compact_normal)
+        self.assertNotIn("日常步數", compact_normal)
+
+        low_spo2_rec = dict(normal_rec, spo2_avg=92.0, spo2_min=86)
+        compact_warn = utils.format_recovery_metrics(low_spo2_rec, compact=True)
+        self.assertIn("⚠️ 血氧偏低警示: 均 92% | 最低 86%", compact_warn)
+
     def test_calculate_vdot_paces(self):
         res = utils.calculate_vdot_paces("3:45")
         self.assertGreater(res["vdot"], 38.0)
@@ -658,7 +700,7 @@ class TestGarminService(unittest.TestCase):
             "zone5Floor": 162,
         }]
 
-        mock_session.request.side_effect = [summary_resp, hrv_204, hrv_daily, sleep_resp, zones_resp]
+        mock_session.request.side_effect = [summary_resp, hrv_204, hrv_204, hrv_daily, sleep_resp, zones_resp]
         client = garmin_service.GarminPersonalApiClient("pk", session=mock_session)
 
         recovery = garmin_service.fetch_daily_recovery_metrics(client, target_date="2026-12-14")
@@ -682,6 +724,122 @@ class TestGarminService(unittest.TestCase):
         zone_str = utils.format_hr_zone_profile(zone_profile)
         self.assertIn("LTHR 162 | Max 180 bpm", zone_str)
         self.assertIn("Z2: 108~125", zone_str)
+
+    def test_personal_api_vo2max_trend_fitness_age_hrv_7d_and_sleep_extras(self):
+        mock_session = MagicMock()
+        mock_session.headers = {"Authorization": "Bearer tok"}
+
+        vo2_resp = MagicMock()
+        vo2_resp.status_code = 200
+        vo2_resp.json.return_value = [
+            {"generic": {"calendarDate": "2026-11-20", "vo2MaxPreciseValue": 50.1}},
+            {"generic": {"calendarDate": "2026-12-13", "vo2MaxPreciseValue": 50.8}},
+        ]
+
+        fitage_resp = MagicMock()
+        fitage_resp.status_code = 200
+        fitage_resp.json.return_value = {"chronologicalAge": 47, "fitnessAge": 40.14}
+
+        sum_resp = MagicMock()
+        sum_resp.status_code = 200
+        sum_resp.json.return_value = {
+            "restingHeartRate": 52,
+            "totalSteps": 9850,
+            "activeSeconds": 2400,
+            "highlyActiveSeconds": 1800,
+            "sedentarySeconds": 21600,
+            "averageSpo2": 96.0,
+            "lowestSpo2": 90,
+        }
+
+        hrv_7d_resp = MagicMock()
+        hrv_7d_resp.status_code = 200
+        hrv_7d_resp.json.return_value = {
+            "hrvSummaries": [
+                {"calendarDate": "2026-12-11", "lastNightAvg": 46, "weeklyAvg": 47, "status": "BALANCED"},
+                {"calendarDate": "2026-12-12", "lastNightAvg": 50, "weeklyAvg": 48, "status": "BALANCED"},
+                {"calendarDate": "2026-12-13", "lastNightAvg": 54, "weeklyAvg": 49, "status": "BALANCED"},
+            ]
+        }
+
+        sleep_resp = MagicMock()
+        sleep_resp.status_code = 200
+        sleep_resp.json.return_value = [{
+            "calendarDate": "2026-12-13",
+            "sleepTimeSeconds": 25200,
+            "deepSleepSeconds": 5400,
+            "remSleepSeconds": 5400,
+            "avgHeartRate": 55.0,
+            "avgSleepStress": 18.0,
+            "averageRespirationValue": 14.0,
+            "averageSpO2Value": 95.0,
+            "lowestSpO2Value": 89,
+            "sleepScores": {"overall": {"value": 86}},
+        }]
+
+        mock_session.request.side_effect = [vo2_resp, fitage_resp, sum_resp, hrv_7d_resp, sleep_resp]
+        client = garmin_service.GarminPersonalApiClient("pk", session=mock_session)
+
+        vo2 = garmin_service.fetch_vo2max_trend(client, days=28, reference_now=datetime.datetime(2026, 12, 14))
+        self.assertEqual(vo2["latest"], 50.8)
+        self.assertEqual(vo2["delta"], 0.7)
+        self.assertIn("28日變化: +0.7", utils.format_vo2max_trend(vo2))
+
+        fage = garmin_service.fetch_fitness_age(client, target_date="2026-12-14")
+        self.assertEqual(fage["fitness_age"], 40.1)
+
+        rec = garmin_service.fetch_daily_recovery_metrics(client, target_date="2026-12-14")
+        rec_str = utils.format_recovery_metrics(rec)
+        self.assertIn("連升 2 天", rec_str)
+        self.assertIn("睡眠心率 55bpm", rec_str)
+        self.assertIn("睡眠壓力 18", rec_str)
+        self.assertIn("呼吸 14/m", rec_str)
+        self.assertIn("血氧 SpO2: 均 95% (最低 89%)", rec_str)
+        self.assertIn("日常步數: 9,850 (活動 70m | 久坐 360m)", rec_str)
+
+    def test_calculate_form_fatigue_interval_splits_and_fit_session(self):
+        laps = [
+            {"distance": 1000, "duration": 300, "groundContactTime": 250.0, "stanceTimeBalance": 50.0, "averageRunCadence": 176},
+            {"distance": 1000, "duration": 300, "groundContactTime": 252.0, "stanceTimeBalance": 50.2, "averageRunCadence": 176},
+            {"distance": 1000, "duration": 300, "groundContactTime": 265.0, "stanceTimeBalance": 51.4, "averageRunCadence": 172},
+            {"distance": 1000, "duration": 300, "groundContactTime": 267.0, "stanceTimeBalance": 51.6, "averageRunCadence": 172},
+        ]
+        form = utils.calculate_form_fatigue(laps)
+        self.assertIsNotNone(form)
+        form_str = utils.format_form_fatigue(form)
+        self.assertIn("觸地時間 251→266ms (+15ms)", form_str)
+        self.assertIn("左腳平衡 50.1%→51.5% (+1.4%)", form_str)
+        self.assertIn("步頻 176→172spm (-4)", form_str)
+
+        split_str = utils.format_interval_splits([
+            {"splitType": "INTERVAL_ACTIVE", "noOfSplits": 6, "distance": 6000, "averageSpeed": 4.0, "averageHR": 168, "averagePower": 295},
+            {"splitType": "INTERVAL_REST", "noOfSplits": 6, "distance": 1200, "averageSpeed": 2.0, "averageHR": 132},
+        ])
+        self.assertIn("主課表/Active: 6段 | 6.00km | 配速 4:10 | 心率 168bpm | 功率 295W", split_str)
+        self.assertIn("休息/Rest: 6段 | 1.20km", split_str)
+
+        # 驗證 FIT session & lap 進階欄位解析
+        fake_msgs = {
+            "session_mesgs": [{"sport": "running", "workout_rpe": 70, "workout_feel": "good"}],
+            "lap_mesgs": [{
+                "total_distance": 1000,
+                "total_timer_time": 300,
+                "total_ascent": 10,
+                "total_descent": 25,
+                "avg_running_cadence": 88,
+                "avg_stance_time": 255.0,
+                "avg_stance_time_balance": 5020,
+            }],
+        }
+        parsed_laps = garmin_service._parse_fit_laps(fake_msgs)
+        self.assertEqual(parsed_laps[0]["elevationLoss"], 25.0)
+        self.assertEqual(parsed_laps[0]["groundContactTime"], 255.0)
+        self.assertAlmostEqual(parsed_laps[0]["stanceTimeBalance"], 50.2)
+
+        client = garmin_service.GarminPersonalApiClient("pk")
+        client._fit_cache[999] = fake_msgs
+        sess = garmin_service.fetch_activity_fit_session(client, 999)
+        self.assertEqual(sess, {"workout_rpe": 7.0, "workout_feel": "good"})
 
 
 class TestWeatherService(unittest.TestCase):
@@ -1231,6 +1389,9 @@ class TestMainFlow(unittest.TestCase):
         ]
         detail = {
             "summaryDTO": {
+                "elapsedDuration": 18485.0,
+                "minElevation": 48.0,
+                "maxElevation": 187.0,
                 "avgGradeAdjustedSpeed": 2.5,
                 "normalizedPower": 241,
                 "beginPotentialStamina": 98,
@@ -1239,7 +1400,11 @@ class TestMainFlow(unittest.TestCase):
                 "differenceBodyBattery": -28,
                 "waterEstimated": 4286,
                 "aerobicTrainingEffectMessage": "OVERREACHING_14",
-            }
+            },
+            "splitSummaries": [
+                {"splitType": "INTERVAL_ACTIVE", "noOfSplits": 4, "distance": 4000, "averageSpeed": 4.0, "averageHR": 166},
+                {"splitType": "INTERVAL_REST", "noOfSplits": 4, "distance": 800, "averageSpeed": 2.0, "averageHR": 130},
+            ],
         }
         zone_profile = {
             "sport": "DEFAULT",
@@ -1251,9 +1416,11 @@ class TestMainFlow(unittest.TestCase):
         }
         sent_texts = []
         captured_z2 = []
+        captured_ai_inputs = []
 
         def fake_coach(client, models, report_text, zone2_max_hr=None):
             captured_z2.append(zone2_max_hr)
+            captured_ai_inputs.append(report_text)
             return ("完整馬拉松深度分析", "models/gemini-4-hydrogen")
 
         with tempfile.TemporaryDirectory() as tmpdir, contextlib.ExitStack() as stack:
@@ -1285,14 +1452,23 @@ class TestMainFlow(unittest.TestCase):
 
         self.assertEqual(captured_z2, [125])
         msg = sent_texts[0]
+        ai_input = captured_ai_inputs[0]
+        # Telegram 手機版精簡乾淨：不含 models/ 前綴、靜態 HR 區間表或原始英文 Enum
+        self.assertIn("每日訓練分析報表 - gemini-4-hydrogen】", msg)
+        self.assertNotIn("手錶跑步心率區間", msg)
+        self.assertNotIn("OVERREACHING_14", msg)
         self.assertIn("[昨日主分析]", msg)
-        self.assertIn("手錶跑步心率區間 (HR_RESERVE | LTHR 162 | Max 180 bpm)", msg)
         self.assertIn("等效平地(GAP) 6:40", msg)
         self.assertIn("NP 241W", msg)
         self.assertIn("體力 98%→12% (最低 10%)", msg)
         self.assertIn("電量 -28%", msg)
         self.assertIn("流汗失水 4286mL", msg)
-        self.assertIn("OVERREACHING_14", msg)
+        self.assertIn("海拔範圍 48~187m", msg)
+        self.assertIn("停等 31.2m", msg)
+        self.assertIn("主課表/Active: 4段 | 4.00km", msg)
+        # AI 完整上下文保留詳細手錶心率區間與負荷代碼供判讀
+        self.assertIn("手錶跑步心率區間 (HR_RESERVE | LTHR 162 | Max 180 bpm)", ai_input)
+        self.assertIn("OVERREACHING_14", ai_input)
 
 
 if __name__ == "__main__":

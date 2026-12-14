@@ -127,6 +127,13 @@ def _parse_fit_laps(messages):
         else:
             avg_cad = 0
 
+        raw_gct = lap.get("avg_stance_time")
+        raw_bal = lap.get("avg_stance_time_balance")
+        if raw_bal is not None:
+            raw_bal = float(raw_bal)
+            if raw_bal > 100:
+                raw_bal /= 100.0
+
         laps.append({
             "lapIndex": idx,
             "distance": dist,
@@ -134,8 +141,11 @@ def _parse_fit_laps(messages):
             "averageSpeed": float(avg_speed or 0),
             "averageHR": float(lap.get("avg_heart_rate") or 0),
             "elevationGain": float(lap.get("total_ascent") or 0),
+            "elevationLoss": float(lap.get("total_descent") or 0),
             "averageRunCadence": float(avg_cad),
             "avgPower": float(lap.get("avg_power") or 0),
+            "groundContactTime": float(raw_gct) if raw_gct is not None else None,
+            "stanceTimeBalance": raw_bal,
         })
     return laps
 
@@ -304,6 +314,23 @@ class GarminPersonalApiClient:
         messages = self._get_fit_messages(activity_id)
         return {"lapDTOs": _parse_fit_laps(messages)}
 
+    def get_activity_fit_session(self, activity_id):
+        """從已快取的 .FIT 訊息讀取 session 層級體感 (RPE / Feel) 與額外統計"""
+        messages = self._get_fit_messages(activity_id)
+        session_mesgs = messages.get("session_mesgs") or []
+        if not session_mesgs:
+            return {}
+        sess = session_mesgs[0]
+        rpe = sess.get("workout_rpe")
+        if rpe is not None:
+            rpe = float(rpe)
+            if rpe > 10:
+                rpe /= 10.0
+        return {
+            "workout_rpe": rpe,
+            "workout_feel": sess.get("workout_feel"),
+        }
+
     def get_activity_hr_in_timezones(self, activity_id):
         messages = self._get_fit_messages(activity_id)
         session_mesgs = messages.get("session_mesgs") or []
@@ -346,6 +373,23 @@ class GarminPersonalApiClient:
         if "hrvSummary" in data:
             return data
         return {"hrvSummary": data}
+
+    def get_hrv_history(self, start_date, end_date):
+        """取得指定日期區間的每日 HRV 摘要清單"""
+        daily = self._get_json(f"/hrv-service/hrv/daily/{start_date}/{end_date}")
+        summaries = daily.get("hrvSummaries") if isinstance(daily, dict) else None
+        if not isinstance(summaries, list):
+            return []
+        return sorted(summaries, key=lambda x: str(x.get("calendarDate", "")))
+
+    def get_vo2max_history(self, start_date, end_date):
+        """取得指定日期區間的 VO2 Max 精確趨勢 (/metrics-service/metrics/maxmet/daily)"""
+        data = self._get_json(f"/metrics-service/metrics/maxmet/daily/{start_date}/{end_date}")
+        return data if isinstance(data, list) else []
+
+    def get_fitness_age(self, target_date):
+        """取得體能年齡資訊 (/fitnessage-service/fitnessage/v2)"""
+        return self._get_json(f"/fitnessage-service/fitnessage/v2/{target_date}") or {}
 
     def get_sleep_data(self, target_date):
         """取得目標日（或前一夜）睡眠摘要，支援 dailySleepSummariesByDate 與 dailySleep 端點"""
@@ -521,6 +565,71 @@ def fetch_hr_zone_profile(client, sport="RUNNING"):
         return None
 
 
+def fetch_activity_fit_session(client, activity_id):
+    """取得已快取 .FIT 檔內的 session 體感指標 (RPE / Feel)"""
+    if not client or not hasattr(client, "get_activity_fit_session"):
+        return {}
+    try:
+        res = client.get_activity_fit_session(activity_id)
+        return res if isinstance(res, dict) else {}
+    except Exception:
+        return {}
+
+
+def fetch_vo2max_trend(client, days=28, reference_now=None):
+    """取得近 28 天精確 VO2 Max 趨勢 (vo2MaxPreciseValue)"""
+    if not client or not hasattr(client, "get_vo2max_history"):
+        return None
+    try:
+        end_dt = (reference_now or get_local_now()).date()
+        start_dt = end_dt - datetime.timedelta(days=days)
+        raw = client.get_vo2max_history(start_dt.isoformat(), end_dt.isoformat())
+        points = []
+        for item in raw or []:
+            if not isinstance(item, dict):
+                continue
+            gen = item.get("generic")
+            if not isinstance(gen, dict):
+                continue
+            val = gen.get("vo2MaxPreciseValue") or gen.get("vo2MaxValue")
+            cdate = gen.get("calendarDate")
+            if val is not None and cdate:
+                points.append((str(cdate)[:10], float(val)))
+        if not points:
+            return None
+        points.sort(key=lambda x: x[0])
+        latest_date, latest_val = points[-1]
+        first_val = points[0][1]
+        delta = round(latest_val - first_val, 1) if len(points) >= 2 else 0.0
+        return {
+            "latest": round(latest_val, 1),
+            "latest_date": latest_date,
+            "first": round(first_val, 1),
+            "delta": delta,
+            "count": len(points),
+        }
+    except Exception as e:
+        print(f"⚠️ 取得 VO2 Max 趨勢失敗: {e}")
+        return None
+
+
+def fetch_fitness_age(client, target_date=None):
+    """取得體能年齡與實際年齡對比（無支援或異常時優雅回傳 None）"""
+    if not client or not hasattr(client, "get_fitness_age"):
+        return None
+    try:
+        tdate = target_date or get_local_now().date().isoformat()
+        data = client.get_fitness_age(tdate)
+        if not isinstance(data, dict) or data.get("fitnessAge") is None:
+            return None
+        return {
+            "fitness_age": round(float(data["fitnessAge"]), 1),
+            "chronological_age": int(data["chronologicalAge"]) if data.get("chronologicalAge") else None,
+        }
+    except Exception:
+        return None
+
+
 def fetch_activity_splits(client, activity_id):
     """取得活動分圈數據"""
     try:
@@ -553,8 +662,51 @@ def _extract_sleep_score(sleep_dto):
     return scores.get("overallScore")
 
 
+def _compute_hrv_trend(hrv_summaries):
+    """從近 7 天 HRV 摘要計算趨勢方向與連升/連降天數"""
+    vals = [
+        (str(s.get("calendarDate", ""))[:10], float(s["lastNightAvg"]))
+        for s in (hrv_summaries or [])
+        if isinstance(s, dict) and s.get("lastNightAvg") is not None
+    ]
+    if len(vals) < 2:
+        return None
+    vals.sort(key=lambda x: x[0])
+    first_v = vals[0][1]
+    last_v = vals[-1][1]
+    diff = last_v - first_v
+
+    # 計算最近連續趨勢方向
+    streak = 0
+    direction = 0
+    for i in range(len(vals) - 1, 0, -1):
+        step = vals[i][1] - vals[i - 1][1]
+        if step == 0:
+            break
+        cur_dir = 1 if step > 0 else -1
+        if direction == 0:
+            direction = cur_dir
+            streak = 1
+        elif cur_dir == direction:
+            streak += 1
+        else:
+            break
+
+    if streak >= 2 and direction > 0:
+        label = f"連升 {streak} 天"
+    elif streak >= 2 and direction < 0:
+        label = f"連降 {streak} 天"
+    elif diff >= 3:
+        label = "回升趨勢"
+    elif diff <= -3:
+        label = "緩步下滑"
+    else:
+        label = "平穩波動"
+    return f"近{len(vals)}日 {int(round(first_v))}→{int(round(last_v))} ms ({label})"
+
+
 def fetch_daily_recovery_metrics(client, target_date=None):
-    """嘗試取得今日/昨夜之生理恢復數據 (HRV、靜止心率、身體電量、壓力、睡眠)
+    """嘗試取得今日/昨夜之生理恢復數據 (HRV、靜止心率、身體電量、壓力、睡眠、血氧與日常活動)
     優雅降級：若無數據或 API 拋出異常，一律安全回傳 None，絕不影響主任務。
     """
     if not target_date:
@@ -562,18 +714,31 @@ def fetch_daily_recovery_metrics(client, target_date=None):
         target_date = tw_today.isoformat()
 
     try:
+        base_date = datetime.date.fromisoformat(str(target_date)[:10])
         summary = {}
         hrv_data = {}
+        hrv_history = []
         sleep_data = {}
         try:
             summary = client.get_user_summary(target_date) or {}
         except Exception:
             pass
 
-        try:
-            hrv_data = client.get_hrv_data(target_date) or {}
-        except Exception:
-            pass
+        if hasattr(client, "get_hrv_history"):
+            try:
+                start_7d = (base_date - datetime.timedelta(days=7)).isoformat()
+                raw_hrv_hist = client.get_hrv_history(start_7d, target_date)
+                hrv_history = raw_hrv_hist if isinstance(raw_hrv_hist, list) else []
+            except Exception:
+                hrv_history = []
+
+        if hrv_history:
+            hrv_data = {"hrvSummary": hrv_history[-1]}
+        else:
+            try:
+                hrv_data = client.get_hrv_data(target_date) or {}
+            except Exception:
+                pass
 
         if hasattr(client, "get_sleep_data"):
             try:
@@ -584,7 +749,6 @@ def fetch_daily_recovery_metrics(client, target_date=None):
         # 若今日數據尚早未完全同步，嘗試檢索昨日摘要作為備援
         if not summary.get("restingHeartRate"):
             try:
-                base_date = datetime.date.fromisoformat(str(target_date)[:10])
                 yest = (base_date - datetime.timedelta(days=1)).isoformat()
                 yest_summary = client.get_user_summary(yest) or {}
                 for field in (
@@ -599,6 +763,13 @@ def fetch_daily_recovery_metrics(client, target_date=None):
                     "averageStressLevel",
                     "restStressPercentage",
                     "highStressPercentage",
+                    "totalSteps",
+                    "dailyStepGoal",
+                    "activeSeconds",
+                    "highlyActiveSeconds",
+                    "sedentarySeconds",
+                    "averageSpo2",
+                    "lowestSpo2",
                     "sleepingSeconds",
                 ):
                     if summary.get(field) is None and yest_summary.get(field) is not None:
@@ -616,6 +787,9 @@ def fetch_daily_recovery_metrics(client, target_date=None):
         stress_avg = summary.get("averageStressLevel")
         stress_rest_pct = summary.get("restStressPercentage")
         stress_high_pct = summary.get("highStressPercentage")
+        daily_steps = summary.get("totalSteps")
+        active_secs = (summary.get("activeSeconds") or 0) + (summary.get("highlyActiveSeconds") or 0)
+        sedentary_secs = summary.get("sedentarySeconds")
 
         hrv_summary = hrv_data.get("hrvSummary") or {}
         hrv_last_night = hrv_summary.get("lastNightAvg")
@@ -625,6 +799,7 @@ def fetch_daily_recovery_metrics(client, target_date=None):
         hrv_baseline = hrv_summary.get("baseline") or {}
         hrv_baseline_low = hrv_baseline.get("balancedLow")
         hrv_baseline_high = hrv_baseline.get("balancedUpper")
+        hrv_trend_desc = _compute_hrv_trend(hrv_history)
 
         sleep_dto = sleep_data.get("dailySleepDTO") if isinstance(sleep_data, dict) else {}
         if not isinstance(sleep_dto, dict):
@@ -634,6 +809,12 @@ def fetch_daily_recovery_metrics(client, target_date=None):
         sleep_rem_seconds = sleep_dto.get("remSleepSeconds")
         sleep_light_seconds = sleep_dto.get("lightSleepSeconds")
         sleep_score = _extract_sleep_score(sleep_dto) if sleep_dto else None
+        sleep_avg_hr = sleep_dto.get("avgHeartRate")
+        sleep_stress = sleep_dto.get("avgSleepStress")
+        sleep_respiration = sleep_dto.get("averageRespirationValue")
+        sleep_feedback = sleep_dto.get("sleepScoreFeedback")
+        spo2_avg = sleep_dto.get("averageSpO2Value") or summary.get("averageSpo2")
+        spo2_min = sleep_dto.get("lowestSpO2Value") or summary.get("lowestSpo2")
 
         # 若所有指標皆為空，代表手錶未同步或未配戴入睡，回傳 None
         if not any([resting_hr, body_batt, body_batt_wake, hrv_last_night, hrv_weekly_avg, sleep_seconds]):
@@ -650,17 +831,27 @@ def fetch_daily_recovery_metrics(client, target_date=None):
             "stress_avg": stress_avg,
             "stress_rest_pct": stress_rest_pct,
             "stress_high_pct": stress_high_pct,
+            "daily_steps": daily_steps,
+            "active_minutes": int(round(active_secs / 60.0)) if active_secs > 0 else None,
+            "sedentary_minutes": int(round(sedentary_secs / 60.0)) if sedentary_secs else None,
+            "spo2_avg": spo2_avg,
+            "spo2_min": spo2_min,
             "hrv_last_night": hrv_last_night,
             "hrv_weekly_avg": hrv_weekly_avg,
             "hrv_status": hrv_status,
             "hrv_5min_high": hrv_5min_high,
             "hrv_baseline_low": hrv_baseline_low,
             "hrv_baseline_high": hrv_baseline_high,
+            "hrv_trend_desc": hrv_trend_desc,
             "sleep_seconds": sleep_seconds,
             "sleep_deep_seconds": sleep_deep_seconds,
             "sleep_rem_seconds": sleep_rem_seconds,
             "sleep_light_seconds": sleep_light_seconds,
             "sleep_score": sleep_score,
+            "sleep_avg_hr": sleep_avg_hr,
+            "sleep_stress": sleep_stress,
+            "sleep_respiration": sleep_respiration,
+            "sleep_feedback": sleep_feedback,
         }
     except Exception:
         return None

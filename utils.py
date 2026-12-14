@@ -115,10 +115,50 @@ def _format_lap_distance(dist_meters):
     return f"{int(round(dist_m))}m"
 
 
-def format_laps_table(laps):
-    """格式化分圈細節清單 (原方式：純文字清單，無任何 HTML 標籤，保證相容所有裝置)"""
+def _format_5km_segments(laps):
+    """將超過 20 圈的長距離活動彙整為每 5km 區段摘要，避免全馬/百K超馬撐爆 Telegram 訊息"""
+    segments = []
+    cur_laps = []
+    cur_dist = 0.0
+    seg_start_km = 0.0
+
+    for lap in laps:
+        d = float(lap.get("distance") or 0)
+        cur_laps.append(lap)
+        cur_dist += d
+        if cur_dist >= 5000.0:
+            segments.append((seg_start_km, cur_dist, cur_laps))
+            seg_start_km += cur_dist / 1000.0
+            cur_laps = []
+            cur_dist = 0.0
+    if cur_laps:
+        segments.append((seg_start_km, cur_dist, cur_laps))
+
+    lines = [f"[分圈區段摘要 (每5km彙整，共 {len(laps)} 圈)]"]
+    for start_km, seg_dist, seg_laps in segments:
+        seg_dur = sum(float(l.get("duration") or 0) for l in seg_laps)
+        avg_spd = (seg_dist / seg_dur) if seg_dur > 0 else 0.0
+        hr_num = sum(float(l.get("averageHR") or 0) * float(l.get("duration") or 0) for l in seg_laps if l.get("averageHR"))
+        hr_den = sum(float(l.get("duration") or 0) for l in seg_laps if l.get("averageHR"))
+        avg_hr = int(round(hr_num / hr_den)) if hr_den > 0 else 0
+        cad_num = sum(float(l.get("averageRunCadence") or 0) * float(l.get("duration") or 0) for l in seg_laps if l.get("averageRunCadence"))
+        cad_den = sum(float(l.get("duration") or 0) for l in seg_laps if l.get("averageRunCadence"))
+        avg_cad = int(round(cad_num / cad_den)) if cad_den > 0 else 0
+        elev_gain = int(round(sum(float(l.get("elevationGain") or 0) for l in seg_laps)))
+        end_km = start_km + seg_dist / 1000.0
+        lines.append(
+            f"  - {start_km:.0f}~{end_km:.1f}km: {_format_lap_distance(seg_dist)} | {format_pace(avg_spd)} | {avg_hr}bpm | +{elev_gain}m | {avg_cad}spm | {format_duration(seg_dur)}"
+        )
+    return "\n".join(lines)
+
+
+def format_laps_table(laps, group_5km_above=20):
+    """格式化分圈細節清單（<=20 圈逐圈條列；>20 圈改為每 5km 區段彙整）"""
     if not laps:
         return ""
+    if group_5km_above and len(laps) > group_5km_above:
+        return _format_5km_segments(laps)
+
     lines = ["[分圈細節 (距離 | 配速 | 心率 | 海拔上升 | 步頻 | 總時間)]"]
     for lap in laps:
         l_idx = lap.get("lapIndex", 0)
@@ -398,58 +438,71 @@ def format_hr_zone_profile(zone_profile):
     return f"💓 【手錶跑步心率區間{header_suffix}】\n  - {' | '.join(zone_parts)} bpm"
 
 
-def format_recovery_metrics(recovery):
-    """將生理恢復數據 (HRV/RHR/電量/壓力/睡眠) 格式化為簡明文字"""
+def format_recovery_metrics(recovery, compact=False):
+    """將生理恢復數據格式化為文字（compact=True 為手機精簡版：僅保留高信號指標與異常血氧警示）"""
     if not recovery:
         return ""
-    lines = ["🩺 【今日自律神經與生理恢復狀態】"]
+    lines = ["🩺 【身體準備度 (恢復與睡眠)】" if compact else "🩺 【今日自律神經與生理恢復狀態】"]
     parts_1 = []
     if recovery.get("resting_hr"):
-        rhr_str = f"靜止心率: {recovery['resting_hr']} bpm"
-        if recovery.get("resting_hr_7d_avg"):
-            rhr_str += f" (7日均值 {recovery['resting_hr_7d_avg']} bpm)"
+        if compact and recovery.get("resting_hr_7d_avg"):
+            rhr_str = f"RHR {recovery['resting_hr']} (7d {recovery['resting_hr_7d_avg']})"
+        elif compact:
+            rhr_str = f"RHR {recovery['resting_hr']}bpm"
+        else:
+            rhr_str = f"靜止心率: {recovery['resting_hr']} bpm"
+            if recovery.get("resting_hr_7d_avg"):
+                rhr_str += f" (7日均值 {recovery['resting_hr_7d_avg']} bpm)"
         parts_1.append(rhr_str)
 
     bb_parts = []
     if recovery.get("body_battery_wake") is not None:
         bb_parts.append(f"起床 {recovery['body_battery_wake']}%")
-    if recovery.get("body_battery_sleep") is not None:
-        bb_parts.append(f"睡眠充電 +{recovery['body_battery_sleep']}")
-    elif recovery.get("body_battery_charged") is not None:
-        bb_parts.append(f"充電 +{recovery['body_battery_charged']}")
+    if not compact:
+        if recovery.get("body_battery_sleep") is not None:
+            bb_parts.append(f"睡眠充電 +{recovery['body_battery_sleep']}")
+        elif recovery.get("body_battery_charged") is not None:
+            bb_parts.append(f"充電 +{recovery['body_battery_charged']}")
     if recovery.get("body_battery") is not None:
         bb_parts.append(f"目前 {recovery['body_battery']}%" if bb_parts else f"{recovery['body_battery']}%")
     if bb_parts:
-        parts_1.append(f"身體電量: {' / '.join(bb_parts)}")
+        label_bb = "電量" if compact else "身體電量:"
+        parts_1.append(f"{label_bb} {' / '.join(bb_parts)}")
 
     if recovery.get("stress_avg") is not None:
-        st_str = f"壓力均值: {int(recovery['stress_avg'])}"
-        st_sub = []
-        if recovery.get("stress_rest_pct") is not None:
-            st_sub.append(f"休息 {recovery['stress_rest_pct']:.0f}%")
-        if recovery.get("stress_high_pct") is not None:
-            st_sub.append(f"高壓 {recovery['stress_high_pct']:.0f}%")
-        if st_sub:
-            st_str += f" ({' | '.join(st_sub)})"
-        parts_1.append(st_str)
+        if compact:
+            parts_1.append(f"壓力 {int(recovery['stress_avg'])}")
+        else:
+            st_str = f"壓力均值: {int(recovery['stress_avg'])}"
+            st_sub = []
+            if recovery.get("stress_rest_pct") is not None:
+                st_sub.append(f"休息 {recovery['stress_rest_pct']:.0f}%")
+            if recovery.get("stress_high_pct") is not None:
+                st_sub.append(f"高壓 {recovery['stress_high_pct']:.0f}%")
+            if st_sub:
+                st_str += f" ({' | '.join(st_sub)})"
+            parts_1.append(st_str)
 
     if parts_1:
         lines.append(f"  - {' | '.join(parts_1)}")
 
     parts_2 = []
     if recovery.get("hrv_last_night"):
-        hrv_str = f"夜間 HRV: {recovery['hrv_last_night']} ms"
+        hrv_str = f"HRV {recovery['hrv_last_night']}ms" if compact else f"夜間 HRV: {recovery['hrv_last_night']} ms"
         extra = []
-        if recovery.get("hrv_weekly_avg"):
+        if not compact and recovery.get("hrv_weekly_avg"):
             extra.append(f"7日均值 {recovery['hrv_weekly_avg']} ms")
         if recovery.get("hrv_baseline_low") and recovery.get("hrv_baseline_high"):
-            extra.append(f"個人基準 {recovery['hrv_baseline_low']}~{recovery['hrv_baseline_high']} ms")
-        if recovery.get("hrv_5min_high"):
+            prefix = "基準" if compact else "個人基準"
+            extra.append(f"{prefix} {recovery['hrv_baseline_low']}~{recovery['hrv_baseline_high']}" + ("" if compact else " ms"))
+        if not compact and recovery.get("hrv_5min_high"):
             extra.append(f"最高5m {recovery['hrv_5min_high']} ms")
         if recovery.get("hrv_status"):
             st_map = {"BALANCED": "均衡", "UNBALANCED": "失衡", "LOW": "偏低", "POOR": "不佳"}
             st_zh = st_map.get(recovery["hrv_status"], recovery["hrv_status"])
-            extra.append(f"狀態: {st_zh}")
+            extra.append(st_zh if compact else f"狀態: {st_zh}")
+        if recovery.get("hrv_trend_desc"):
+            extra.append(recovery["hrv_trend_desc"])
         if extra:
             hrv_str += f" ({' | '.join(extra)})"
         parts_2.append(hrv_str)
@@ -463,17 +516,79 @@ def format_recovery_metrics(recovery):
         if recovery.get("sleep_score") is not None:
             sleep_sub.append(f"分數 {int(recovery['sleep_score'])}")
         deep_str = _format_sleep_duration(recovery.get("sleep_deep_seconds"))
-        if deep_str:
-            sleep_sub.append(f"深睡 {deep_str}")
         rem_str = _format_sleep_duration(recovery.get("sleep_rem_seconds"))
-        if rem_str:
-            sleep_sub.append(f"REM {rem_str}")
-        sleep_main = f"昨夜睡眠: {sleep_total}" if sleep_total else "昨夜睡眠"
+        if compact:
+            stage_parts = []
+            if deep_str:
+                stage_parts.append(f"深睡 {deep_str}")
+            if rem_str:
+                stage_parts.append(f"REM {rem_str}")
+            if stage_parts:
+                sleep_sub.append(" + ".join(stage_parts))
+        else:
+            if deep_str:
+                sleep_sub.append(f"深睡 {deep_str}")
+            if rem_str:
+                sleep_sub.append(f"REM {rem_str}")
+            if recovery.get("sleep_avg_hr") is not None:
+                sleep_sub.append(f"睡眠心率 {int(round(recovery['sleep_avg_hr']))}bpm")
+            if recovery.get("sleep_stress") is not None:
+                sleep_sub.append(f"睡眠壓力 {int(round(recovery['sleep_stress']))}")
+            if recovery.get("sleep_respiration") is not None:
+                sleep_sub.append(f"呼吸 {recovery['sleep_respiration']:.0f}/m")
+        sleep_main = f"睡眠 {sleep_total}" if (compact and sleep_total) else (f"昨夜睡眠: {sleep_total}" if sleep_total else "昨夜睡眠")
         if sleep_sub:
             sleep_main += f" ({' | '.join(sleep_sub)})"
         lines.append(f"  - {sleep_main}")
 
+    spo2_avg = recovery.get("spo2_avg")
+    spo2_min = recovery.get("spo2_min")
+    if compact:
+        # 手機端僅在血氧偏低時顯示異常警示，平時正常值不佔版面
+        if (spo2_avg is not None and spo2_avg < 93) or (spo2_min is not None and spo2_min < 90):
+            parts_warn = []
+            if spo2_avg is not None:
+                parts_warn.append(f"均 {spo2_avg:.0f}%")
+            if spo2_min is not None:
+                parts_warn.append(f"最低 {int(spo2_min)}%")
+            lines.append(f"  - ⚠️ 血氧偏低警示: {' | '.join(parts_warn)}")
+    else:
+        parts_3 = []
+        if spo2_avg is not None:
+            spo2_str = f"血氧 SpO2: 均 {spo2_avg:.0f}%"
+            if spo2_min is not None:
+                spo2_str += f" (最低 {int(spo2_min)}%)"
+            parts_3.append(spo2_str)
+        if recovery.get("daily_steps") is not None:
+            act_str = f"日常步數: {int(recovery['daily_steps']):,}"
+            sub = []
+            if recovery.get("active_minutes") is not None:
+                sub.append(f"活動 {recovery['active_minutes']}m")
+            if recovery.get("sedentary_minutes") is not None:
+                sub.append(f"久坐 {recovery['sedentary_minutes']}m")
+            if sub:
+                act_str += f" ({' | '.join(sub)})"
+            parts_3.append(act_str)
+        if parts_3:
+            lines.append(f"  - {' | '.join(parts_3)}")
+
     return "\n".join(lines) if len(lines) > 1 else ""
+
+
+def format_vo2max_trend(vo2_data):
+    """格式化近 28 天精確 VO2 Max 趨勢"""
+    if not vo2_data or vo2_data.get("latest") is None:
+        return ""
+    latest = vo2_data["latest"]
+    ldate = vo2_data.get("latest_date", "")
+    delta = vo2_data.get("delta", 0.0)
+    count = vo2_data.get("count", 1)
+    if count >= 2:
+        return (
+            f"🫁 【VO2 Max 跑力趨勢 (近28日, {count} 次量測)】\n"
+            f"  - 最新精確值: {latest:.1f} ({ldate}) | 28日變化: {delta:+.1f} (起點 {vo2_data['first']:.1f})"
+        )
+    return f"🫁 【VO2 Max 跑力】\n  - 最新精確值: {latest:.1f} ({ldate})"
 
 # --- 丹尼爾博士 VDOT 跑力與靶心配速系統 (Jack Daniels' Running Formula) ---
 
@@ -698,6 +813,115 @@ def format_aerobic_decoupling(decoupling_data):
     if not decoupling_data.get("is_steady_state", True):
         lines.append("  - 備註: 偵測到各圈配速落差較大 (間歇/變速課表)，前後半程心率漂移數值僅供參考。")
     return "\n".join(lines)
+
+
+def format_interval_splits(split_summaries):
+    """將 Garmin activity detail 的 splitSummaries 格式化為間歇/結構分段摘要"""
+    if not isinstance(split_summaries, list) or not split_summaries:
+        return ""
+    meaningful = [
+        s for s in split_summaries
+        if isinstance(s, dict) and (s.get("distance") or s.get("duration"))
+    ]
+    if len(meaningful) <= 1 and not any(int(s.get("noOfSplits") or 1) > 1 for s in meaningful):
+        return ""
+
+    type_labels = {
+        "INTERVAL_ACTIVE": "主課表/Active",
+        "INTERVAL_REST": "休息/Rest",
+        "INTERVAL_RECOVERY": "恢復/Recovery",
+        "INTERVAL_WARMUP": "暖身/Warmup",
+        "INTERVAL_COOLDOWN": "緩和/Cooldown",
+    }
+    lines = ["⚡ 【結構分段摘要 (Garmin Split Summaries)】"]
+    for s in meaningful:
+        stype = str(s.get("splitType") or "SPLIT").upper()
+        label = type_labels.get(stype, stype)
+        cnt = int(s.get("noOfSplits") or 1)
+        dist_km = float(s.get("distance") or 0) / 1000.0
+        spd = float(s.get("averageSpeed") or 0)
+        hr = s.get("averageHR")
+        pwr = s.get("averagePower")
+        parts = [f"{cnt}段", f"{dist_km:.2f}km"]
+        if spd > 0:
+            parts.append(f"配速 {format_pace(spd)}")
+        if hr:
+            parts.append(f"心率 {int(round(hr))}bpm")
+        if pwr:
+            parts.append(f"功率 {int(round(pwr))}W")
+        lines.append(f"  - {label}: {' | '.join(parts)}")
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+
+def calculate_form_fatigue(laps):
+    """從分圈資料比較前半程 vs 後半程之跑姿退化（觸地時間 GCT、左右腳平衡、步頻）"""
+    if not laps or len(laps) < 4:
+        return None
+    total_dist = sum(float(l.get("distance") or 0) for l in laps)
+    total_dur = sum(float(l.get("duration") or 0) for l in laps)
+    if total_dist < 3000 and total_dur < 900:
+        return None
+
+    half_dist = total_dist / 2.0
+    accum = 0.0
+    first_half, second_half = [], []
+    for lap in laps:
+        d = float(lap.get("distance") or 0)
+        if accum + d / 2.0 <= half_dist:
+            first_half.append(lap)
+        else:
+            second_half.append(lap)
+        accum += d
+    if not first_half or not second_half:
+        mid = len(laps) // 2
+        first_half, second_half = laps[:mid], laps[mid:]
+
+    def _weighted_avg(half_laps, key):
+        num = 0.0
+        den = 0.0
+        for l in half_laps:
+            v = l.get(key)
+            w = float(l.get("duration") or 0)
+            if v is not None and v > 0 and w > 0:
+                num += float(v) * w
+                den += w
+        return (num / den) if den > 0 else None
+
+    gct1, gct2 = _weighted_avg(first_half, "groundContactTime"), _weighted_avg(second_half, "groundContactTime")
+    bal1, bal2 = _weighted_avg(first_half, "stanceTimeBalance"), _weighted_avg(second_half, "stanceTimeBalance")
+    cad1, cad2 = _weighted_avg(first_half, "averageRunCadence"), _weighted_avg(second_half, "averageRunCadence")
+
+    if gct1 is None and bal1 is None and cad1 is None:
+        return None
+
+    res = {}
+    if gct1 is not None and gct2 is not None:
+        res["gct1"] = int(round(gct1))
+        res["gct2"] = int(round(gct2))
+        res["gct_delta"] = int(round(gct2 - gct1))
+    if bal1 is not None and bal2 is not None:
+        res["bal1"] = round(bal1, 1)
+        res["bal2"] = round(bal2, 1)
+        res["bal_delta"] = round(bal2 - bal1, 1)
+    if cad1 is not None and cad2 is not None:
+        res["cad1"] = int(round(cad1))
+        res["cad2"] = int(round(cad2))
+        res["cad_delta"] = int(round(cad2 - cad1))
+    return res if res else None
+
+
+def format_form_fatigue(form_data):
+    """格式化前半程 vs 後半程跑姿退化摘要"""
+    if not form_data:
+        return ""
+    parts = []
+    if "gct1" in form_data:
+        parts.append(f"觸地時間 {form_data['gct1']}→{form_data['gct2']}ms ({form_data['gct_delta']:+d}ms)")
+    if "bal1" in form_data:
+        parts.append(f"左腳平衡 {form_data['bal1']}%→{form_data['bal2']}% ({form_data['bal_delta']:+.1f}%)")
+    if "cad1" in form_data:
+        parts.append(f"步頻 {form_data['cad1']}→{form_data['cad2']}spm ({form_data['cad_delta']:+d})")
+    return f"🦵 【前後半程跑姿退化對比】: {' | '.join(parts)}" if parts else ""
 
 def _format_race_label(race):
     """格式化單場賽事名稱與距離摘要"""
