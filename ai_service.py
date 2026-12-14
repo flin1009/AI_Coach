@@ -206,10 +206,11 @@ _PLAIN_TEXT_FORMAT_RULE = (
 )
 
 
-def generate_coach_advice(client, candidate_models, report_text, zone2_max_hr=None):
+def generate_coach_advice(client, candidate_models, report_text, zone2_max_hr=None, runner_pb=None):
     """依序調用候選模型進行教練分析 (支援 503 過載自動降級備援)"""
     tw_now, weekday_str, is_weekend = get_taiwan_weekday_info()
     effective_z2_max = zone2_max_hr if zone2_max_hr else ZONE2_MAX_HR
+    effective_pb = runner_pb or RUNNER_PB
     today_date_str = tw_now.date().isoformat()
     yesterday_dt = tw_now.date() - datetime.timedelta(days=1)
     weekday_names = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
@@ -265,7 +266,7 @@ def generate_coach_advice(client, candidate_models, report_text, zone2_max_hr=No
     prompt = f"""
     你是一位專業的馬拉松教練。請分析 {RUNNER_NAME} 的運動數據，並直接給出高信號、無廢話的訓練決策。
     時間基準：報告發送日（今日）為 {today_str} 清晨；本次深度復盤對象為昨日 {yesterday_str} 的訓練紀錄。
-    背景：{RUNNER_BIRTH_YEAR} 年生、全馬 PB {RUNNER_PB}、Zone 2 心率上限 {effective_z2_max}bpm。
+    背景：{RUNNER_BIRTH_YEAR} 年生、全馬 PB {effective_pb}、Zone 2 心率上限 {effective_z2_max}bpm。
 
     數據包含：VDOT 靶心配速、手錶 Z1~Z5 心率區間與 LTHR (若有)、VO2 Max 28日趨勢、ACWR 急慢性負荷比、今日生理恢復與睡眠/壓力/步數/SpO2、目標賽事倒數與近7日完賽脈絡、今日時段氣象預報，以及昨日活動深度數據（分圈/結構分段/解耦率/跑姿退化/GAP/NP/Stamina/失水量/環境氣象）。
 
@@ -301,10 +302,11 @@ def generate_coach_advice(client, candidate_models, report_text, zone2_max_hr=No
     )
 
 
-def generate_rest_day_advice(client, candidate_models, report_text, zone2_max_hr=None):
+def generate_rest_day_advice(client, candidate_models, report_text, zone2_max_hr=None, runner_pb=None):
     """依序調用候選模型進行休息日/超補償教練分析 (支援 503 過載自動降級備援)"""
     tw_now, weekday_str, is_weekend = get_taiwan_weekday_info()
     effective_z2_max = zone2_max_hr if zone2_max_hr else ZONE2_MAX_HR
+    effective_pb = runner_pb or RUNNER_PB
     today_date_str = tw_now.date().isoformat()
     yesterday_dt = tw_now.date() - datetime.timedelta(days=1)
     weekday_names = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
@@ -346,7 +348,7 @@ def generate_rest_day_advice(client, candidate_models, report_text, zone2_max_hr
     prompt = f"""
     你是一位專業的馬拉松耐力運動教練。
     時間基準：報告發送日（今日）為 {today_str} 清晨；跑者昨日 ({yesterday_str}) 為「休息日 / 無運動紀錄」。
-    背景：{RUNNER_NAME}，{RUNNER_BIRTH_YEAR} 年生、全馬 PB {RUNNER_PB}、Zone 2 心率上限 {effective_z2_max}bpm。
+    背景：{RUNNER_NAME}，{RUNNER_BIRTH_YEAR} 年生、全馬 PB {effective_pb}、Zone 2 心率上限 {effective_z2_max}bpm。
     
     核心輸出原則：把最重要的「今日訓練重啟／休整指引」放在最頂部，30 秒內就能看完決策；嚴禁單純重抄報表已有數字，直接針對趨勢與恢復品質給出洞見。
     {rest_instruction}

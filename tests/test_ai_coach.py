@@ -1651,6 +1651,38 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("[體感筆記] 2026-12-14: 左小腿微痠", notes_str)
         self.assertIn("[行程/鎖休] 2026-12-16~2026-12-18: 台北出差", notes_str)
 
+        # 驗證雲端跨週期體能基準格式化（少於 2 日略過，>=2 日輸出完整摘要）
+        self.assertEqual(utils.format_cloud_history_summary({"days_recorded": 1, "avg_hrv_90d": 50}), "")
+        hist_str = utils.format_cloud_history_summary({
+            "days_recorded": 45,
+            "first_date": "2026-11-01",
+            "last_date": "2026-12-14",
+            "min_vo2max_90d": 49.0,
+            "peak_vo2max_90d": 51.4,
+            "avg_hrv_90d": 52.3,
+            "avg_rhr_90d": 51.0,
+            "peak_run_km_7d": 68.5,
+            "peak_acwr_90d": 1.24,
+            "avg_eph_90d": 9.3,
+            "peak_ep_90d": 72.0,
+        })
+        self.assertIn("D1 近 45 日歸檔：2026-11-01~2026-12-14", hist_str)
+        self.assertIn("VO2Max 49.0~51.4", hist_str)
+        self.assertIn("山路均 9.3 EPH", hist_str)
+
+        # 驗證 runner_pb 覆寫會同步注入 ai_service Prompt
+        mock_ai_client = MagicMock()
+        captured_pb_prompts = []
+        mock_ai_resp = MagicMock()
+        mock_ai_resp.text = "Advice"
+        mock_ai_client.models.generate_content.side_effect = (
+            lambda model, contents: (captured_pb_prompts.append(contents), mock_ai_resp)[1]
+        )
+        ai_service.generate_coach_advice(mock_ai_client, ["models/m1"], "report", zone2_max_hr=125, runner_pb="3:38")
+        ai_service.generate_rest_day_advice(mock_ai_client, ["models/m1"], "report", zone2_max_hr=125, runner_pb="3:38")
+        self.assertIn("全馬 PB 3:38", captured_pb_prompts[0])
+        self.assertIn("全馬 PB 3:38", captured_pb_prompts[1])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

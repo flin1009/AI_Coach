@@ -96,9 +96,9 @@
   <aside aria-label="Announcement" class="bg-slate-900/90 border-b border-slate-800 py-2 px-4 text-xs text-center text-slate-400">
     <div class="max-w-7xl mx-auto flex items-center justify-center gap-2 flex-wrap">
       <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-sky-300 border border-slate-700">
-        v3.1 Action-First
+        v4.0 Edge &amp; Cockpit
       </span>
-      <span>Major Upgrade: <b>Telegram / AI Dual-Track Decoupling</b>, <b>5km Ultra Aggregation</b>, <b>Form Fatigue &amp; Climb EP/EPH</b> &amp; <b>Action-First 3-Section Advice</b></span>
+      <span>Major Upgrade: <b>Cloudflare Workers + D1/KV</b>, <b>Two-Way Telegram Q&amp;A / GPX / Notes</b>, <b>90-Day Cross-Season AI Memory</b> &amp; <b>Private /dashboard Cockpit</b></span>
       <a href="#features" class="text-sky-400 hover:text-sky-300 ml-1 font-medium underline">Learn More &rarr;</a>
     </div>
   </aside>
@@ -117,7 +117,7 @@
             <span class="text-lg font-bold tracking-tight text-slate-100">
               AI Coach
             </span>
-            <span class="hidden sm:inline-block ml-2 text-xs px-2 py-0.5 rounded bg-slate-800/80 text-slate-400 border border-slate-700/60">Garmin + Gemini</span>
+            <span class="hidden sm:inline-block ml-2 text-xs px-2 py-0.5 rounded bg-slate-800/80 text-slate-400 border border-slate-700/60">Garmin + Gemini + Edge</span>
           </div>
         </a>
 
@@ -182,7 +182,7 @@
       <!-- Badge -->
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-850 border border-slate-750 text-xs sm:text-sm text-slate-300 mb-6">
         <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-        <span>100% Free • Zero Server Cost • Scheduled Daily via GitHub Actions</span>
+        <span>100% Free • Zero Server Cost • GitHub Actions + Cloudflare Edge Two-Way AI</span>
       </div>
 
       <!-- H1 Headline -->
@@ -193,7 +193,7 @@
 
       <!-- Subtitle -->
       <p class="text-slate-400 text-sm sm:text-base md:text-lg max-w-3xl mx-auto mb-10 leading-relaxed">
-        Every morning, automatically sync your Garmin Connect metrics and 3-month race countdown, fetch on-the-spot historical temperature & humidity from Open-Meteo, and generate <span class="text-slate-200 font-medium">VDOT Target Paces</span>, <span class="text-slate-200 font-medium">ACWR Workload Ratios</span>, and <span class="text-slate-200 font-medium">Daily Adaptive Workout Menus</span> via Google Gemini, delivered seamlessly to Telegram.
+        Every morning, automatically sync your Garmin Connect telemetry, 90-day cross-season baseline, target races, and Cloudflare Edge notes with Open-Meteo weather, generating <span class="text-slate-200 font-medium">VDOT Target Paces</span>, <span class="text-slate-200 font-medium">ACWR Ratios</span>, and <span class="text-slate-200 font-medium">Daily Workout Menus</span> via Google Gemini—plus Telegram two-way Q&amp;A, `.gpx` parsing, and a private web cockpit.
       </p>
 
       <!-- CTA Buttons -->
@@ -542,6 +542,39 @@
           </p>
         </div>
 
+        <!-- Feature 10 -->
+        <div class="slate-surface rounded-xl p-5 hover:border-slate-700 transition-colors">
+          <div class="w-10 h-10 rounded-lg bg-slate-800 text-amber-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
+            <i class="fa-solid fa-comments"></i>
+          </div>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Two-Way Telegram Coach &amp; GPX</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
+            Cloudflare Worker enables instant Q&amp;A, <code class="text-sky-300">.gpx</code> elevation/EP time estimation, conversational race sync (<code class="text-sky-300">/races</code> / <code class="text-sky-300">/delrace</code>), watch <code class="text-sky-300">/zones</code>, and <code class="text-sky-300">/run</code> workflow dispatch.
+          </p>
+        </div>
+
+        <!-- Feature 11 -->
+        <div class="slate-surface rounded-xl p-5 hover:border-slate-700 transition-colors">
+          <div class="w-10 h-10 rounded-lg bg-slate-800 text-emerald-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
+            <i class="fa-solid fa-database"></i>
+          </div>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">D1 90-Day Memory &amp; Runner Notes</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
+            Log subjective soreness (<code class="text-sky-300">筆記</code>) or travel blackouts (<code class="text-sky-300">出差</code>) in chat; D1 feeds a 90-day fitness baseline back into AI prompts with cloud PB overrides (<code class="text-sky-300">/pb</code>).
+          </p>
+        </div>
+
+        <!-- Feature 12 -->
+        <div class="slate-surface rounded-xl p-5 hover:border-slate-700 transition-colors">
+          <div class="w-10 h-10 rounded-lg bg-slate-800 text-purple-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
+            <i class="fa-solid fa-chart-area"></i>
+          </div>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Private Web Cockpit (/dashboard)</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
+            Protected by a 5-min single-use Telegram Magic Link + signed <code class="text-sky-300">HttpOnly</code> cookie, featuring zero-CDN SVG trend charts, race/note CRUD, and searchable AI report archives.
+          </p>
+        </div>
+
       </div>
 
     </div>
@@ -753,22 +786,44 @@
           ARCHITECTURE & TELEMETRY
         </span>
         <h2 class="text-2xl sm:text-3xl font-bold text-slate-100 tracking-tight mt-3 mb-3">
-          End-to-End Automated System Architecture
+          End-to-End Two-Way Cloud Architecture (v4.0)
         </h2>
         <p class="text-slate-400 text-xs sm:text-sm">
-          An event- and schedule-driven modern Python architecture, decoupling data ingestion, exercise physiology algorithms, AI prompt engineering, and instant messaging push.
+          Combining a schedule-driven Python sports science engine on GitHub Actions with Cloudflare Edge (Workers + D1 + KV) for bidirectional coaching and a private web cockpit.
         </p>
       </div>
 
       <!-- Architecture Diagram Card -->
-      <div class="slate-surface rounded-2xl p-4 sm:p-6 border border-slate-750 mb-12 relative overflow-hidden group">
-        <div class="relative rounded-xl overflow-hidden cursor-pointer" onclick="openLightbox('assets/architecture.png', 'AI Coach End-to-End System Architecture')">
-          <img src="assets/architecture.png" alt="AI Coach System Architecture" class="w-full h-auto object-cover group-hover:opacity-95 transition-opacity" />
+      <div class="slate-surface rounded-2xl p-4 sm:p-6 border border-slate-750 mb-8 relative overflow-hidden group">
+        <div class="relative rounded-xl overflow-hidden cursor-pointer" onclick="openLightbox('assets/architecture.png', 'AI Coach v4.0 End-to-End Cloud System Architecture')">
+          <img src="assets/architecture.png" alt="AI Coach v4.0 System Architecture" class="w-full h-auto object-cover group-hover:opacity-95 transition-opacity" />
           <div class="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
             <span class="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm">
               <i class="fa-solid fa-magnifying-glass-plus"></i> Click to zoom into full 16:9 HD panoramic view
             </span>
           </div>
+        </div>
+      </div>
+
+      <!-- 3-Stage Flow Summary Strip -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-12">
+        <div class="slate-surface rounded-xl p-4 border border-slate-800">
+          <div class="text-xs font-bold text-sky-400 mb-1">STAGE 1 · Bootstrap &amp; Data Harvest</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            <code class="text-slate-300">main.py</code> wakes at 03:23 AM TPE, calls Edge <code class="text-slate-300">/api/bootstrap</code> for cloud races, notes, PB overrides &amp; 90d history, and pulls Garmin Personal API / <code class="text-slate-300">.FIT</code> + Open-Meteo weather.
+          </p>
+        </div>
+        <div class="slate-surface rounded-xl p-4 border border-slate-800">
+          <div class="text-xs font-bold text-purple-400 mb-1">STAGE 2 · AI Diagnostics &amp; Push</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            <code class="text-slate-300">ai_service.py</code> synthesizes VDOT, ACWR, decoupling %, EP/EPH &amp; 90d baselines into 3-section advice; <code class="text-slate-300">notifier.py</code> sends compact Telegram briefing + 3 HD charts and syncs <code class="text-slate-300">/api/ingest</code>.
+          </p>
+        </div>
+        <div class="slate-surface rounded-xl p-4 border border-slate-800">
+          <div class="text-xs font-bold text-amber-400 mb-1">STAGE 3 · Cloudflare Edge &amp; Cockpit</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            <code class="text-slate-300">worker.js</code> handles live Telegram Q&amp;A, GPX elevation math, race/note persistence &amp; <code class="text-slate-300">/run</code> dispatches, and serves the Magic-Link authenticated <code class="text-slate-300">/dashboard</code> SVG cockpit.
+          </p>
         </div>
       </div>
 
@@ -913,8 +968,8 @@
             <i class="fa-solid fa-sliders"></i>
           </div>
           <div>
-            <h4 class="text-xs sm:text-sm font-semibold text-slate-200">Optional: Target Races, Key Expiry Reminder &amp; Runner Settings</h4>
-            <p class="text-xs text-slate-400">Configure goal races via <code class="text-slate-300">races.json</code> or <code class="text-slate-300">TARGET_RACES</code>, set <code class="text-slate-300">GARMIN_API_KEY_EXPIRES_AT</code> for 30-day advance Telegram reminders, and customize <code class="text-slate-300">RUNNER_NAME</code>, <code class="text-slate-300">RUNNER_PB</code>, <code class="text-slate-300">RUNNER_BIRTH_YEAR</code>, or legacy <code class="text-slate-300">GARMINTOKENS</code>.</p>
+            <h4 class="text-xs sm:text-sm font-semibold text-slate-200">Optional: Target Races, Cloudflare Edge &amp; Runner Settings (Secrets / races.json)</h4>
+            <p class="text-xs text-slate-400">Configure goal races via <code class="text-slate-300">races.json</code> or <code class="text-slate-300">TARGET_RACES</code>, add <code class="text-slate-300">COACH_EDGE_URL</code> + <code class="text-slate-300">COACH_INGEST_SECRET</code> to unlock two-way Telegram Q&amp;A and the <code class="text-slate-300">/dashboard</code> cockpit, plus <code class="text-slate-300">GARMIN_API_KEY_EXPIRES_AT</code> and <code class="text-slate-300">RUNNER_PB</code>.</p>
           </div>
         </div>
         <a href="https://github.com/flin1009/AI_Coach#secrets-list" target="_blank" rel="noopener noreferrer" 
@@ -997,6 +1052,20 @@
           </summary>
           <p class="mt-2.5 text-xs sm:text-sm text-slate-400 leading-relaxed pl-6">
             Absolutely. Simply edit <code class="text-sky-300">.github/workflows/daily_task.yml</code> in your repository and adjust the <code class="text-amber-300">cron</code> expression (default is UTC 19:23, an off-peak minute at 03:23 AM UTC+8 with buffer to deliver before 04:00 AM; note GitHub Actions cron operates in UTC).
+          </p>
+        </details>
+
+        <!-- FAQ 5 -->
+        <details class="slate-surface rounded-xl p-4 sm:p-5 border border-slate-800 group">
+          <summary class="font-semibold text-slate-200 cursor-pointer list-none flex items-center justify-between text-sm sm:text-base">
+            <span class="flex items-center gap-2.5">
+              <i class="fa-solid fa-cloud text-purple-400 text-sm"></i>
+              <span>Is the Cloudflare Worker &amp; Web Cockpit required?</span>
+            </span>
+            <i class="fa-solid fa-chevron-down text-xs text-slate-500 group-open:rotate-180 transition-transform"></i>
+          </summary>
+          <p class="mt-2.5 text-xs sm:text-sm text-slate-400 leading-relaxed pl-6">
+            No—the core daily report runs purely on GitHub Actions. Adding Cloudflare's free tier (Workers + D1 + KV, 100K free requests/day with no card needed) unlocks two-way Telegram coaching, <code class="text-sky-300">.gpx</code> parsing, conversational race/note logging, remote <code class="text-sky-300">/run</code> dispatches, and the Magic-Link protected <code class="text-sky-300">/dashboard</code> cockpit, degrading cleanly if unconfigured.
           </p>
         </details>
 

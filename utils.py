@@ -1112,6 +1112,41 @@ def format_runner_notes(notes):
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
+def format_cloud_history_summary(history_summary):
+    """將 Cloudflare D1 近 90 日跨週期遙測基準格式化供 AI 進行跨賽季與減量期對比（僅當累積至少 2 筆紀錄時輸出）"""
+    if not isinstance(history_summary, dict):
+        return ""
+    days_cnt = history_summary.get("days_recorded") or 0
+    try:
+        days_cnt = int(days_cnt)
+    except (TypeError, ValueError):
+        return ""
+    if days_cnt < 2:
+        return ""
+
+    first_date = history_summary.get("first_date") or "?"
+    last_date = history_summary.get("last_date") or "?"
+    parts = []
+    if history_summary.get("min_vo2max_90d") is not None and history_summary.get("peak_vo2max_90d") is not None:
+        parts.append(f"VO2Max {float(history_summary['min_vo2max_90d']):.1f}~{float(history_summary['peak_vo2max_90d']):.1f}")
+    if history_summary.get("avg_hrv_90d") is not None:
+        parts.append(f"均 HRV {float(history_summary['avg_hrv_90d']):.0f}ms")
+    if history_summary.get("avg_rhr_90d") is not None:
+        parts.append(f"均 RHR {float(history_summary['avg_rhr_90d']):.0f}bpm")
+    if history_summary.get("peak_run_km_7d") is not None:
+        parts.append(f"峰值週跑量 {float(history_summary['peak_run_km_7d']):.1f}km")
+    if history_summary.get("peak_acwr_90d") is not None:
+        parts.append(f"峰值 ACWR {float(history_summary['peak_acwr_90d']):.2f}")
+    if history_summary.get("avg_eph_90d") is not None:
+        parts.append(f"山路均 {float(history_summary['avg_eph_90d']):.1f} EPH")
+    if history_summary.get("peak_ep_90d") is not None:
+        parts.append(f"最高單場 EP {float(history_summary['peak_ep_90d']):.1f}")
+
+    if not parts:
+        return ""
+    return f"🗄️ 【雲端跨週期體能基準 (D1 近 {days_cnt} 日歸檔：{first_date}~{last_date})】: {' | '.join(parts)}"
+
+
 def format_yesterday_races(yesterday_races):
     """格式化昨日原定/完賽目標賽事區塊（適用於休整日或無跑步紀錄時仍保留賽事脈絡）"""
     if not yesterday_races:

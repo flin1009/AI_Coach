@@ -8,9 +8,10 @@
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automated-green.svg)](https://github.com/features/actions)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers_%2B_D1_%2B_KV-F38020.svg)](https://workers.cloudflare.com/)
 [![Garmin Personal API](https://img.shields.io/badge/Garmin-Personal_API-007cc3.svg)](https://connect.garmin.com/)
 [![Google Gemini](https://img.shields.io/badge/Google_Gemini-4_Hydrogen_%26_Flash-orange.svg)](https://ai.google.dev/)
-[![Telegram Bot](https://img.shields.io/badge/Telegram-Bot_Push-24A1DE.svg)](https://telegram.org/)
+[![Telegram Bot](https://img.shields.io/badge/Telegram-Two--Way_Coach-24A1DE.svg)](https://telegram.org/)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-2ea44f.svg)](https://flin1009.github.io/AI_Coach/en.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/flin1009/AI_Coach?style=social)](https://github.com/flin1009/AI_Coach/stargazers)
@@ -20,7 +21,7 @@
 
 > 🌐 **Official Interactive Showcase Website**: [https://flin1009.github.io/AI_Coach/en.html](https://flin1009.github.io/AI_Coach/en.html) (Features mobile Telegram report preview, live VDOT running formula calculator & aerobic decoupling laboratory)
 
-**AI Coach** is a fully automated, serverless marathon, 100K ultra, and trail training diagnosis system engineered for endurance runners. Operating daily via **GitHub Actions** (100% zero-server cost), it syncs **Garmin Connect** telemetry and **upcoming target races within 90 days**, queries **Open-Meteo** hourly micro-weather and daily forecasts, and uses **Google Gemini AI** (cross-generation failover) to synthesize **Jack Daniels' VDOT**, **ACWR**, **Joe Friel's Aerobic Decoupling %**, **First-vs-Second Half Form Fatigue**, and **Conditional Trail/Climb EP & EPH**. It decouples a distraction-free compact Telegram report from a full-context AI payload, delivering an **Action-First 3-section coaching prescription** and 3 HD charts every morning.
+**AI Coach v4.0** is a fully automated, serverless marathon, 100K ultra, and trail coaching platform with **bidirectional Telegram intelligence and a private web cockpit**. Operating daily via **GitHub Actions** + **Cloudflare Workers / D1 / KV** (100% zero-server cost), it syncs **Garmin Connect** telemetry, **90-day cross-season D1 baselines**, **cloud target races & runner notes**, and **Open-Meteo** micro-weather, then runs **Google Gemini AI** (cross-generation failover) over **VDOT**, **ACWR**, **Aerobic Decoupling %**, **Form Fatigue**, and **Conditional Climb EP/EPH** to deliver an **Action-First 3-section prescription** and 3 HD charts to **Telegram**—plus anytime Q&A, `.gpx` elevation parsing, and a Magic-Link `/dashboard`.
 
 ---
 
@@ -37,93 +38,109 @@
 
 ```mermaid
 flowchart TB
-    %% ================= Stage 1: Trigger, Orchestration & Data Collection =================
-    subgraph STAGE1["<b>[Stage 1] Automated Scheduling, Orchestration & Data Ingestion</b>"]
+    %% ================= Stage 1: Trigger, Edge Bootstrap & Data Collection =================
+    subgraph STAGE1["<b>[Stage 1] Scheduling, Cloud Memory Bootstrap & Telemetry Ingestion</b>"]
         direction LR
-        subgraph G_TRIG["⏰ Trigger & Schedule"]
+        subgraph G_TRIG["⏰ Triggers"]
             direction TB
-            GHA["<b>GitHub Actions</b><br/>Daily Scheduled Cron<br/>Manual Workflow Dispatch"]
+            GHA["<b>GitHub Actions</b><br/>Daily Cron (03:23 TPE)<br/>TG /run & Manual Dispatch"]
         end
 
-        subgraph G_CORE["⚙️ Core Orchestrator"]
+        subgraph G_CORE["⚙️ Python Core Engine"]
             direction TB
-            MAIN["<b>main.py</b><br/>Execution Engine<br/>Yesterday (D-1) / Rest Day"]
-            CONF["<b>config.py</b><br/>Secrets & Personalization"]
-            UTIL["<b>utils.py</b><br/>ACWR / VDOT / Decoupling / EP-EPH / Form Fatigue"]
+            MAIN["<b>main.py</b><br/>D-1 Analysis / Rest Day Mode<br/>Dual-Track (Mobile + Full AI)"]
+            EDGE_PY["<b>edge_service.py</b><br/>Bootstrap Sync & Daily Ingest"]
+            CONF["<b>config.py & utils.py</b><br/>VDOT / ACWR / Decoupling / EP-EPH"]
         end
 
-        subgraph G_DATA["📡 Data Ingestion Layer"]
+        subgraph G_DATA["📡 Data Services"]
             direction TB
-            GARMIN["<b>garmin_service.py</b><br/>Official Personal API Key + .FIT Parser<br/>GAP/NP/Stamina, HRV/Sleep, <b>races.json</b>"]
-            WEATHER["<b>weather_service.py</b><br/>Open-Meteo Weather API<br/>On-the-spot Temp & Humidity"]
+            GARMIN["<b>garmin_service.py</b><br/>Personal API Key + .FIT Parser<br/>GAP/NP/Stamina, HRV/Sleep, races.json"]
+            WEATHER["<b>weather_service.py</b><br/>Open-Meteo Weather API<br/>On-the-Spot Micro-Weather & Forecast"]
         end
     end
 
-    %% ================= Stage 2: AI Inference, Charts & Notification =================
-    subgraph STAGE2["<b>[Stage 2] AI Diagnostics, 3 Standalone HD Charts & Telegram Push</b>"]
+    %% ================= Stage 2: AI Inference, Charts & Telegram Push =================
+    subgraph STAGE2["<b>[Stage 2] Cross-Gen AI Diagnostics, 3 HD Charts & Telegram Delivery</b>"]
         direction LR
         subgraph G_AI["🧠 AI Inference Layer"]
             direction TB
-            AI["<b>ai_service.py</b><br/>Gemini 4 Hydrogen / 3.x / 2.5 Failover<br/>Action-First 3-Section Coaching<br/><b>Decision Menu ➔ Diagnostics ➔ Recovery</b>"]
+            AI["<b>ai_service.py</b><br/>Gemini 4 Hydrogen / 3.x / 2.5 Failover<br/>90d History Baseline + Runner Notes<br/><b>🎯 Menu ➔ 🔍 Diagnostics ➔ 💧 Recovery</b>"]
         end
 
-        subgraph G_CHART["📊 Telemetry Visualization"]
+        subgraph G_CHART["📊 Telemetry Charts"]
             direction TB
-            CHART["<b>chart_service.py</b><br/>Matplotlib Dark Sporty Theme<br/>3 Standalone HD Charts:<br/>• 📈 ACWR Workload Ratio Gauge<br/>• 💓 Z1~Z5 HR Zones Donut<br/>• ⚡ Lap Pace & HR Dual-Axis"]
+            CHART["<b>chart_service.py</b><br/>3 Standalone HD Charts:<br/>• 📈 ACWR Workload Gauge<br/>• 💓 Z1~Z5 HR Zones Donut<br/>• ⚡ Pace & HR Dual-Axis"]
         end
 
-        subgraph G_PUSH["📲 Notification Layer"]
+        subgraph G_PUSH["📲 Delivery & Client"]
             direction TB
-            NOTIFY["<b>notifier.py</b><br/>Smart Dual-Track Splitting<br/>(Metrics / AI Advice Split)<br/>Full-Res sendPhoto Delivery"]
-            TG[("<b>Telegram Mobile App</b><br/>💬 Structured Telemetry Briefing<br/>🖼️ 3 Full-Bleed HD Charts")]
+            NOTIFY["<b>notifier.py</b><br/>Dual-Track Split Delivery<br/>Full-Res sendPhoto Push"]
+            TG[("<b>Telegram Mobile App</b><br/>💬 Morning Action-First Report<br/>🔄 Q&A, GPX, Notes, /dashboard")]
         end
+    end
+
+    %% ================= Stage 3: Cloudflare Edge, D1/KV Memory & Private Cockpit =================
+    subgraph STAGE3["<b>[Stage 3] Cloudflare Edge Two-Way Bot, Persistent D1/KV & Private Cockpit</b>"]
+        direction LR
+        CF_WORKER["<b>ai-coach-edge Worker</b><br/>worker.js (Webhook / REST API)<br/>/dashboard Magic Link Auth"]
+        CF_DB[("<b>Cloudflare D1 + KV</b><br/>• daily_metrics (90d History)<br/>• races (Soft-Delete) / notes / PB<br/>• KV latest_context & Model Cache")]
+        CF_UI["<b>Private Web Cockpit (dashboard.js)</b><br/>Zero-CDN SVG Trend Charts<br/>Race/Note Manager & AI Archive"]
     end
 
     %% External Cloud Services
     GARMIN_CLOUD[("⌚ Garmin Connect Cloud")]
-    METEO_CLOUD[("🌤️ Open-Meteo Cloud Station")]
-    GEMINI_CLOUD[("✨ Google Gemini AI Cloud")]
+    METEO_CLOUD[("🌤️ Open-Meteo Station")]
+    GEMINI_CLOUD[("✨ Google Gemini AI")]
 
     %% Connections
-    GHA -->|1. Initialize Runner| MAIN
-    CONF -.->|Inject Env Vars| MAIN
-    UTIL -.->|Math & Metrics| MAIN
+    GHA -->|1. Start Pipeline| MAIN
+    CONF -.->|Metrics & Config| MAIN
+    MAIN <-->|2. Bootstrap Races/Notes/PB/90d History| EDGE_PY
+    EDGE_PY <-->|GET /bootstrap & POST /ingest| CF_WORKER
 
-    MAIN -->|2. Query History, Recovery & Races| GARMIN
-    GARMIN <-->|API Query| GARMIN_CLOUD
+    MAIN -->|3. Fetch Activities & Recovery| GARMIN
+    GARMIN <-->|Personal API / FIT| GARMIN_CLOUD
+    MAIN -->|4. Fetch Weather & Forecast| WEATHER
+    WEATHER <-->|API| METEO_CLOUD
 
-    MAIN -->|3. GPS Coordinates & Time| WEATHER
-    WEATHER <-->|Historical Weather| METEO_CLOUD
+    MAIN -->|5. Analyze Full Context| AI
+    AI <-->|Dynamic Model Failover| GEMINI_CLOUD
+    MAIN -->|6. Render 3 HD Charts| CHART
+    STAGE1 ==>|Data Ready| STAGE2
 
-    MAIN -->|4. Aggregate Telemetry & Races| AI
-    AI <-->|Multi-Model Failover| GEMINI_CLOUD
+    CHART -->|Chart Files| NOTIFY
+    AI -->|Coaching Prescription| NOTIFY
+    NOTIFY -->|7. Morning Push| TG
 
-    MAIN -->|5. Render 3 Standalone Charts| CHART
-    STAGE1 ==>|Data Ingestion Completed| STAGE2
+    TG <-->|Webhook Q&A / .gpx / Notes /races /run| CF_WORKER
+    CF_WORKER <-->|Persist State| CF_DB
+    CF_WORKER -->|Magic Link Session & API| CF_UI
+    CF_WORKER -.->|/run workflow_dispatch| GHA
+    CF_WORKER <-->|Real-Time Q&A| GEMINI_CLOUD
 
-    CHART -->|Chart Paths| NOTIFY
-    AI -->|AI Coaching Diagnosis| NOTIFY
-    NOTIFY -->|6. Step-by-Step Push| TG
-
-    %% High-Contrast Class Definitions
+    %% High-Contrast Styles
     classDef triggerNode fill:#1e1b4b,stroke:#818cf8,stroke-width:2.5px,color:#ffffff;
     classDef coreNode fill:#0f172a,stroke:#38bdf8,stroke-width:2.5px,color:#ffffff;
     classDef dataNode fill:#064e3b,stroke:#34d399,stroke-width:2.5px,color:#ffffff;
     classDef aiNode fill:#3b0764,stroke:#c084fc,stroke-width:2.5px,color:#ffffff;
     classDef chartNode fill:#431407,stroke:#fb923c,stroke-width:2.5px,color:#ffffff;
     classDef pushNode fill:#083344,stroke:#22d3ee,stroke-width:2.5px,color:#ffffff;
+    classDef edgeNode fill:#451a03,stroke:#f59e0b,stroke-width:2.5px,color:#ffffff;
     classDef cloudNode fill:#1e293b,stroke:#94a3b8,stroke-width:2px,color:#ffffff;
 
-    class GHA,CACHE triggerNode;
-    class MAIN,CONF,UTIL coreNode;
+    class GHA triggerNode;
+    class MAIN,EDGE_PY,CONF coreNode;
     class GARMIN,WEATHER dataNode;
     class AI aiNode;
     class CHART chartNode;
     class NOTIFY,TG pushNode;
+    class CF_WORKER,CF_DB,CF_UI edgeNode;
     class GARMIN_CLOUD,METEO_CLOUD,GEMINI_CLOUD cloudNode;
 
     style STAGE1 fill:#0f141c,stroke:#334155,stroke-width:2px,color:#38bdf8
     style STAGE2 fill:#0f141c,stroke:#334155,stroke-width:2px,color:#38bdf8
+    style STAGE3 fill:#17120b,stroke:#92400e,stroke-width:2px,color:#fbbf24
     style G_TRIG fill:#161f2e,stroke:#475569,stroke-width:1px,color:#e2e8f0
     style G_CORE fill:#161f2e,stroke:#475569,stroke-width:1px,color:#e2e8f0
     style G_DATA fill:#161f2e,stroke:#475569,stroke-width:1px,color:#e2e8f0
@@ -218,6 +235,16 @@ $$
 * **Clean Monospace Lap Tables**: Cleanly formatted lap splits with elevation gain and cadence.
 * **LaTeX & Markdown Cleanup**: Filters raw LaTeX syntax (`$\rightarrow$`) into standard arrows (`→`) and strips exposed Markdown markers (`**bold**`, `###`, `* ` bullets) for clean plain-text readability on Telegram.
 
+### 10. ☁️ Cloudflare Edge Two-Way Coach, Cross-Season Memory & Private Cockpit (`v4.0`)
+* **Zero-Cost Edge Persistence (Workers + D1 + KV)**: [`edge_service.py`](edge_service.py) and [`cloudflare_worker/`](cloudflare_worker/src/worker.js) synchronize daily telemetry summaries, dynamic target races, subjective notes, and PB overrides; gracefully degrades when unconfigured.
+* **Bidirectional Telegram Bot Commands & Natural Q&A**:
+  * `YYYY-MM-DD|Race Title|Distance_km`: Add goal races directly in chat (D1 deduplication & soft-delete protection prevent `races.json` resurrection).
+  * **`.gpx` File Upload**: Calculates total distance, elevation gain/loss, `EP`, and projected finish time from recent average `EPH`.
+  * **`筆記 ...` / `出差 YYYY-MM-DD[~YYYY-MM-DD] ...`**: Logs subjective soreness or travel blackout dates directly into tomorrow's AI coaching prompt and live Q&A.
+  * **On-Demand Commands**: `/dashboard` (`/web`), `/races`, `/delrace`, `/zones`, `/eph`, `/predict`, `/vdot`, `/pb`, `/weather` (next 6h rain forecast), `/trend`, `/run` (remote GitHub Actions dispatch), plus free-form Gemini Q&A with dynamic cross-generation failover.
+* **Cross-Season AI Memory Feedback**: `/api/bootstrap` injects a 90-day D1 fitness summary (VO2Max range, avg HRV/RHR, peak weekly mileage, avg climbing EPH) back into `ai_service.py`.
+* **Private Web Cockpit (`/dashboard`)**: Protected by a 5-minute single-use Telegram Magic Link + HMAC-SHA256 `HttpOnly` cookie session, featuring zero-CDN interactive SVG trend charts, race/note CRUD, and searchable historical AI briefing archives.
+
 ---
 
 ## 📂 Project Structure
@@ -234,11 +261,17 @@ AI_Coach/
 │   ├── assets/                  # High-resolution architecture diagram & telemetry charts
 │   ├── index.html               # Traditional Chinese website (Tailwind CSS + live calculators)
 │   └── en.html                  # English website (Tailwind CSS + live running lab)
+├── cloudflare_worker/           # Cloudflare Workers + D1 + KV two-way coach & web cockpit
+│   ├── schema.sql               # D1 SQLite schema (daily_metrics, races, runner_notes, runner_settings)
+│   └── src/
+│       ├── worker.js            # Telegram webhook, ingest/bootstrap API, GPX parser & auth router
+│       └── dashboard.js         # Private training cockpit UI (zero-CDN dark theme + SVG charts)
 ├── tests/
-│   └── test_ai_coach.py         # Offline unit test suite (mocked Garmin/AI/Weather/Charts)
+│   └── test_ai_coach.py         # Offline unit test suite (mocked Garmin/AI/Weather/Charts/Edge)
 ├── requirements.txt             # Pinned compatible Python dependencies
 ├── config.py                    # Manages Secrets environment variables & runner settings
-├── utils.py                     # VDOT math, decoupling %, race countdown, ACWR & formatting
+├── utils.py                     # VDOT math, decoupling %, race countdown, ACWR, EP/EPH & notes formatting
+├── edge_service.py              # Cloudflare Edge Worker /api/bootstrap & /api/ingest sync client
 ├── weather_service.py           # Open-Meteo API historical weather ingestion module
 ├── chart_service.py             # Professional Matplotlib dark-themed telemetry visualization
 ├── notifier.py                  # Telegram Bot multi-part message & photo delivery
@@ -367,6 +400,8 @@ Encrypted environment variables stored securely in your GitHub repository:
 | `GARMIN_API_KEY_EXPIRES_AT` | Personal API Key expiry date for TG reminders | `2027-12-14` | Format `YYYY-MM-DD`; update when renewing your key |
 | `GARMIN_API_KEY_REMIND_DAYS` | Days before expiry to show TG reminder | `30` | Appends a renewal reminder to daily Telegram messages |
 | `TARGET_RACES` | Target races list (alternative to `races.json`) | `None` | `2027-01-10\|Kaohsiung Marathon\|42.2; ...` or JSON |
+| `COACH_EDGE_URL` | Cloudflare Edge Worker URL (Optional) | `None` | e.g. `https://ai-coach-edge.<subdomain>.workers.dev` for two-way bot & cockpit |
+| `COACH_INGEST_SECRET` | Cloudflare Edge shared auth secret (Optional) | `None` | Must match `COACH_INGEST_SECRET` set in Cloudflare Worker Secrets |
 | `GARMINTOKENS` | Legacy Garmin OAuth Token (Optional) | `None` | Used only when `GARMIN_PERSONAL_API_KEY` is not set |
 | `RUNNER_NAME` | Runner's name / nickname | `Runner` | Used in report headers and AI coaching prompts |
 | `RUNNER_BIRTH_YEAR` | 4-digit birth year | `1985` | Used by AI for age and heart-rate zone estimates |

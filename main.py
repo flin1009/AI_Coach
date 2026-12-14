@@ -47,7 +47,8 @@ from utils import (
     format_ep_eph,
     calculate_eph_baseline,
     format_eph_baseline,
-    format_runner_notes
+    format_runner_notes,
+    format_cloud_history_summary
 )
 from edge_service import (
     fetch_edge_bootstrap,
@@ -339,7 +340,13 @@ def run_main_task():
         eph_baseline = calculate_eph_baseline(history_acts, days=28, reference_now=local_now)
         eph_baseline_str = format_eph_baseline(eph_baseline)
         runner_notes_str = format_runner_notes(edge_boot.get("notes"))
-        ai_extra_blocks = [b for b in (eph_baseline_str, runner_notes_str) if b] or None
+        cloud_history_str = format_cloud_history_summary(edge_boot.get("history_summary"))
+        ai_extra_blocks = [b for b in (eph_baseline_str, cloud_history_str, runner_notes_str) if b] or None
+        advice_kwargs = {}
+        if hr_zone_profile and hr_zone_profile.get("zone2_max_hr"):
+            advice_kwargs["zone2_max_hr"] = effective_z2_max
+        if edge_overrides.get("runner_pb"):
+            advice_kwargs["runner_pb"] = effective_pb
 
         display_best = best_model.replace("models/", "") if best_model else "unknown"
         vo2_bg_suffix = ""
@@ -395,12 +402,9 @@ def run_main_task():
             tg_full_text = "\n".join(tg_report)
             ai_full_text = "\n".join(ai_report)
             print("🤖 正在諮詢 Gemini AI 休整與超補償建議...")
-            if hr_zone_profile and hr_zone_profile.get("zone2_max_hr"):
-                ai_advice, used_model = generate_rest_day_advice(
-                    ai_client, candidate_models, ai_full_text, zone2_max_hr=effective_z2_max
-                )
-            else:
-                ai_advice, used_model = generate_rest_day_advice(ai_client, candidate_models, ai_full_text)
+            ai_advice, used_model = generate_rest_day_advice(
+                ai_client, candidate_models, ai_full_text, **advice_kwargs
+            )
             
             display_used = used_model.replace("models/", "") if used_model else "unknown"
             if display_used != display_best:
@@ -707,12 +711,9 @@ def run_main_task():
 
         # 6. 諮詢 AI 教練
         print("🤖 正在諮詢 Gemini AI 教練...")
-        if hr_zone_profile and hr_zone_profile.get("zone2_max_hr"):
-            ai_advice, used_model = generate_coach_advice(
-                ai_client, candidate_models, ai_full_text, zone2_max_hr=effective_z2_max
-            )
-        else:
-            ai_advice, used_model = generate_coach_advice(ai_client, candidate_models, ai_full_text)
+        ai_advice, used_model = generate_coach_advice(
+            ai_client, candidate_models, ai_full_text, **advice_kwargs
+        )
         
         # 若實際使用模型發生降級，同步更新報表抬頭
         display_used = used_model.replace("models/", "") if used_model else "unknown"

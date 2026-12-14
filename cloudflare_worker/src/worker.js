@@ -1,14 +1,111 @@
 /**
  * AI_Coach Edge Worker (Cloudflare Workers + D1 + KV)
  * Endpoints:
- *   GET  /health         -> Liveness check
- *   POST /api/ingest     -> Receives daily summary + races from GitHub Actions main.py
- *   GET  /api/bootstrap  -> Returns D1 races, active runner notes & PB override for main.py
- *   POST /tg/webhook     -> Bidirectional Telegram Bot coach, race/GPX manager, /run trigger
+ *   GET  /health               -> Liveness check
+ *   POST /api/ingest           -> Receives daily summary + races from GitHub Actions main.py
+ *   GET  /api/bootstrap        -> Returns D1 races, deleted races, active notes, PB overrides & 90d history baseline
+ *   GET  /dashboard            -> Private training cockpit UI (Magic Link / signed HttpOnly session)
+ *   POST /dashboard/auth       -> Exchanges one-time KV login token for signed session cookie
+ *   GET/POST/DEL /api/dashboard* -> Dashboard data & race/note/run mutations
+ *   POST /tg/webhook           -> Bidirectional Telegram Bot coach, race/GPX manager, /run, /dashboard
  */
+
+import { renderAuthGateHtml, renderDashboardHtml, renderMagicLoginPostHtml } from "./dashboard.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const MAX_GPX_BYTES = 5 * 1024 * 1024; // 5 MiB safety cap
+const MAX_GPX_SAMPLE_POINTS = 6000;
+const SESSION_COOKIE_NAME = "ai_coach_session";
+const SESSION_TTL_SEC = 7 * 86400;
+
+function getSecret(env, key) {
+  return String(env?.[key] || "").trim();
+}
+
+function safeJsonParse(raw, fallback = {}) {
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function htmlResponse(html, status = 200, extraHeaders = {}) {
+  return new Response(html, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      ...extraHeaders,
+    },
+  });
+}
+
+function bytesToHex(bytes) {
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  if (typeof hex !== "string" || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) return null;
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function parseCookies(cookieHeader) {
+  const out = {};
+  for (const part of String(cookieHeader || "").split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    out[part.slice(0, eq).trim()] = part.slice(eq + 1).trim();
+  }
+  return out;
+}
+
+async function deriveHmacKey(secret, usage) {
+  return crypto.subtle.importKey("raw", TEXT_ENCODER.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [usage]);
+}
+
+async function createSessionCookieHeader(env, ttlSec = SESSION_TTL_SEC) {
+  const secret = getSecret(env, "COACH_INGEST_SECRET");
+  if (!secret) return null;
+  const expMs = Date.now() + ttlSec * 1000;
+  const key = await deriveHmacKey(secret, "sign");
+  const sig = await crypto.subtle.sign("HMAC", key, TEXT_ENCODER.encode(`v1.${expMs}`));
+  const value = `${expMs}.${bytesToHex(sig)}`;
+  return `${SESSION_COOKIE_NAME}=${value}; Max-Age=${ttlSec}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+}
+
+async function isSessionCookieValid(request, env) {
+  const secret = getSecret(env, "COACH_INGEST_SECRET");
+  if (!secret) return false;
+  const cookies = parseCookies(request.headers.get("cookie"));
+  const raw = cookies[SESSION_COOKIE_NAME];
+  if (!raw) return false;
+  const dot = raw.indexOf(".");
+  if (dot <= 0) return false;
+  const expStr = raw.slice(0, dot);
+  const sigHex = raw.slice(dot + 1);
+  const expMs = Number(expStr);
+  if (!Number.isFinite(expMs) || expMs <= Date.now()) return false;
+  const sigBytes = hexToBytes(sigHex);
+  if (!sigBytes) return false;
+  const key = await deriveHmacKey(secret, "verify");
+  return crypto.subtle.verify("HMAC", key, sigBytes, TEXT_ENCODER.encode(`v1.${expStr}`));
+}
+
+async function isDashboardAuthorized(request, env) {
+  const secret = getSecret(env, "COACH_INGEST_SECRET");
+  const provided = (request.headers.get("x-coach-secret") || "").trim();
+  if (secret && provided && (await timingSafeEquals(provided, secret))) {
+    return true;
+  }
+  return isSessionCookieValid(request, env);
+}
 
 async function timingSafeEquals(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || !a || !b) {
@@ -97,12 +194,20 @@ function calculateVdotPaces(pbStr) {
 }
 
 function parseGpxStats(gpxText) {
-  const points = [];
-  const tagRegex = /<(?:trkpt|rtept)\b([^>]*)>([\s\S]*?)<\/(?:trkpt|rtept)>/gi;
+  const hasTrkpt = /<trkpt\b/i.test(gpxText);
+  const tagName = hasTrkpt ? "trkpt" : "rtept";
+  const tagRegex = new RegExp(`<${tagName}\\b([^>]*)>([\\s\\S]*?)<\\/${tagName}>`, "gi");
+  const rawMatches = [];
   let match;
   while ((match = tagRegex.exec(gpxText)) !== null) {
-    const attrs = match[1];
-    const inner = match[2];
+    rawMatches.push([match[1], match[2]]);
+  }
+  if (rawMatches.length < 2) return null;
+
+  const stride = rawMatches.length > MAX_GPX_SAMPLE_POINTS ? Math.ceil(rawMatches.length / MAX_GPX_SAMPLE_POINTS) : 1;
+  const points = [];
+  for (let idx = 0; idx < rawMatches.length; idx += stride) {
+    const [attrs, inner] = rawMatches[idx];
     const latM = /\blat=["']([^"']+)["']/i.exec(attrs);
     const lonM = /\blon=["']([^"']+)["']/i.exec(attrs);
     if (!latM || !lonM) continue;
@@ -112,6 +217,19 @@ function parseGpxStats(gpxText) {
     const eleM = /<ele>\s*([^<]+)\s*<\/ele>/i.exec(inner);
     const ele = eleM && Number.isFinite(Number(eleM[1])) ? Number(eleM[1]) : null;
     points.push({ lat, lon, ele });
+  }
+  if (stride > 1 && (rawMatches.length - 1) % stride !== 0) {
+    const [attrs, inner] = rawMatches[rawMatches.length - 1];
+    const latM = /\blat=["']([^"']+)["']/i.exec(attrs);
+    const lonM = /\blon=["']([^"']+)["']/i.exec(attrs);
+    if (latM && lonM) {
+      const lat = Number(latM[1]), lon = Number(lonM[1]);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        const eleM = /<ele>\s*([^<]+)\s*<\/ele>/i.exec(inner);
+        const ele = eleM && Number.isFinite(Number(eleM[1])) ? Number(eleM[1]) : null;
+        points.push({ lat, lon, ele });
+      }
+    }
   }
   if (points.length < 2) return null;
 
@@ -150,11 +268,11 @@ function parseGpxStats(gpxText) {
   const gainM = Math.round(gainMeters);
   const lossM = Math.round(lossMeters);
   const ep = Math.round((distKm + gainM / 100) * 10) / 10;
-  return { points: points.length, distKm, gainM, lossM, ep };
+  return { points: rawMatches.length, distKm, gainM, lossM, ep };
 }
 
-async function sendTelegramMessage(env, chatId, text) {
-  const token = String(env.TG_TOKEN || "").trim();
+async function sendTelegramMessage(env, chatId, text, options = {}) {
+  const token = getSecret(env, "TG_TOKEN");
   if (!token || !chatId) {
     console.warn("sendTelegramMessage skipped: missing TG_TOKEN or chatId", { hasToken: Boolean(token), chatId });
     return;
@@ -170,10 +288,14 @@ async function sendTelegramMessage(env, chatId, text) {
   if (rem) chunks.push(rem);
 
   for (const chunk of chunks) {
+    const payload = { chat_id: chatId, text: chunk };
+    if (options.disableWebPagePreview) {
+      payload.disable_web_page_preview = true;
+    }
     const resp = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text: chunk }),
+      body: JSON.stringify(payload),
     });
     if (!resp.ok) {
       const errBody = await resp.text().catch(() => "");
@@ -215,7 +337,9 @@ async function upsertRaceInD1(env, { race_date, title, distance_km = null, eleva
         .run();
       return { status: "inserted", race_date, title: cleanTitle, distance_km: distance_km ?? existing.distance_km, elevation_gain_m: elevation_gain_m ?? existing.elevation_gain_m };
     }
-    const needsDist = existing.distance_km == null && distance_km != null;
+    const needsDist =
+      distance_km != null &&
+      (source === "repo" ? existing.distance_km == null : existing.distance_km !== distance_km);
     const needsGain = elevation_gain_m != null && existing.elevation_gain_m !== elevation_gain_m;
     if (needsDist || needsGain) {
       await env.COACH_DB.prepare(
@@ -293,6 +417,7 @@ async function handleIngest(request, env) {
           race_date: String(r.date).slice(0, 10),
           title: String(r.title),
           distance_km: r.distance_km ?? null,
+          elevation_gain_m: r.elevation_gain_m ?? null,
           source: r.source || "repo",
         });
         if (res.status === "inserted") seededRaces++;
@@ -316,11 +441,33 @@ async function handleIngest(request, env) {
   return jsonResponse({ ok: true, seeded_races: seededRaces });
 }
 
+async function fetchHistorySummary(env, days = 90) {
+  const cutoff = getTaipeiDateStr(-days);
+  return env.COACH_DB.prepare(
+    `SELECT
+      COUNT(*) AS days_recorded,
+      MIN(date) AS first_date,
+      MAX(date) AS last_date,
+      ROUND(AVG(hrv), 1) AS avg_hrv_90d,
+      ROUND(AVG(rhr), 1) AS avg_rhr_90d,
+      MAX(vo2max) AS peak_vo2max_90d,
+      MIN(vo2max) AS min_vo2max_90d,
+      MAX(run_km_7d) AS peak_run_km_7d,
+      MAX(acwr) AS peak_acwr_90d,
+      MAX(primary_ep) AS peak_ep_90d,
+      ROUND(AVG(primary_eph), 1) AS avg_eph_90d
+    FROM daily_metrics
+    WHERE date >= ?1`
+  )
+    .bind(cutoff)
+    .first();
+}
+
 async function handleBootstrap(env) {
   const minDate = getTaipeiDateStr(-7);
   const today = getTaipeiDateStr(0);
 
-  const [racesRes, deletedRes, notesRes, settingsRes] = await Promise.all([
+  const [racesRes, deletedRes, notesRes, settingsRes, historySummary] = await Promise.all([
     env.COACH_DB.prepare(
       "SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
     )
@@ -337,6 +484,7 @@ async function handleBootstrap(env) {
       .bind(today)
       .all(),
     env.COACH_DB.prepare("SELECT key, value FROM runner_settings").all(),
+    fetchHistorySummary(env, 90),
   ]);
 
   const overrides = {};
@@ -350,6 +498,7 @@ async function handleBootstrap(env) {
     deleted_races: deletedRes.results || [],
     notes: notesRes.results || [],
     overrides,
+    history_summary: historySummary || {},
   });
 }
 
@@ -397,26 +546,40 @@ async function resolveGeminiModels(env, geminiKey, syncedModels) {
 }
 
 async function askGeminiWithContext(env, userQuestion) {
-  const geminiKey = String(env.GEMINI_API_KEY || "").trim();
+  const geminiKey = getSecret(env, "GEMINI_API_KEY");
   if (!geminiKey) {
     return "⚠️ Edge Worker 尚未設定 GEMINI_API_KEY Secret，暫無法線上問答。";
   }
   const latestRaw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
-  const latestCtx = latestRaw ? JSON.parse(latestRaw) : {};
+  const latestCtx = safeJsonParse(latestRaw, {});
   const today = getTaipeiDateStr(0);
 
-  const notesRes = await env.COACH_DB.prepare(
-    "SELECT note_date, until_date, note_type, content FROM runner_notes WHERE COALESCE(until_date, note_date) >= ?1 ORDER BY note_date ASC LIMIT 10"
-  )
-    .bind(getTaipeiDateStr(-2))
-    .all();
+  const [notesRes, liveRacesRes, pbRow] = await Promise.all([
+    env.COACH_DB.prepare(
+      "SELECT note_date, until_date, note_type, content FROM runner_notes WHERE COALESCE(until_date, note_date) >= ?1 ORDER BY note_date ASC LIMIT 10"
+    )
+      .bind(getTaipeiDateStr(-2))
+      .all(),
+    env.COACH_DB.prepare(
+      "SELECT race_date, title, distance_km, elevation_gain_m FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC LIMIT 10"
+    )
+      .bind(today)
+      .all(),
+    env.COACH_DB.prepare("SELECT value FROM runner_settings WHERE key = 'runner_pb'").first(),
+  ]);
+
   const notesText = (notesRes.results || [])
     .map((n) => `- [${n.note_type}] ${n.note_date}${n.until_date ? "~" + n.until_date : ""}: ${n.content}`)
+    .join("\n");
+  const liveRacesText = (liveRacesRes.results || [])
+    .map((r) => `- ${r.race_date}: ${r.title}${r.distance_km ? " | " + r.distance_km + "km" : ""}${r.elevation_gain_m ? " | +" + Math.round(r.elevation_gain_m) + "m" : ""}`)
     .join("\n");
 
   const systemPrompt = [
     `你是跑者的專屬馬拉松與越野 AI 教練，目前時間為台灣時間 ${today}。`,
-    "請根據下方最新訓練遙測上下文、AI 今日已給建議與跑者主觀筆記，直接給出高信號、精簡、可立刻執行的繁體中文回答（純文字，勿用 Markdown ** 粗體或 LaTeX）。",
+    "請根據下方最新訓練遙測上下文、AI 今日已給建議、即時雲端賽事與跑者主觀筆記，直接給出高信號、精簡、可立刻執行的繁體中文回答（純文字，勿用 Markdown ** 粗體或 LaTeX）。",
+    pbRow?.value ? `\n【目前雲端設定全馬 PB】${pbRow.value}` : "",
+    liveRacesText ? `\n【即時雲端目標賽事（含當日新增/刪除）】\n${liveRacesText}` : "",
     latestCtx.ai_full_text ? `\n【最新訓練遙測上下文 (${latestCtx.date})】\n${latestCtx.ai_full_text}` : "",
     latestCtx.ai_advice ? `\n【今日清晨 AI 已給建議】\n${latestCtx.ai_advice}` : "",
     notesText ? `\n【跑者近期筆記與行程限制】\n${notesText}` : "",
@@ -448,11 +611,93 @@ async function askGeminiWithContext(env, userQuestion) {
   return "⚠️ Gemini 暫時繁忙或連線異常，請稍後再試一次。";
 }
 
-async function handleTelegramUpdate(update, env) {
+async function triggerGitHubDispatch(env) {
+  const pat = getSecret(env, "GH_DISPATCH_PAT");
+  if (!pat) return { ok: false, status: 503, error: "GH_DISPATCH_PAT_MISSING" };
+  const repo = env.GH_REPO || "flin1009/AI_Coach";
+  const wf = env.GH_WORKFLOW || "daily_task.yml";
+  const ghResp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${pat}`,
+        accept: "application/vnd.github+json",
+        "user-agent": "ai-coach-edge-worker",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ref: "main" }),
+    }
+  );
+  if (ghResp.status === 204) {
+    return { ok: true, status: 204 };
+  }
+  const errBody = await ghResp.text().catch(() => "");
+  console.error("GitHub dispatch failed:", ghResp.status, errBody.slice(0, 300));
+  return { ok: false, status: ghResp.status, error: errBody.slice(0, 200) };
+}
+
+async function handleDashboardData(env, daysParam) {
+  const days = Math.min(365, Math.max(7, Number(daysParam) || 90));
+  const cutoff = getTaipeiDateStr(-days);
+  const today = getTaipeiDateStr(0);
+
+  const [metricsRes, racesRes, notesRes, settingsRes, historySummary, ephRes] = await Promise.all([
+    env.COACH_DB.prepare(
+      `SELECT date, vo2max, fitness_age, rhr, hrv, hrv_status, sleep_score, sleep_hours, spo2_avg,
+              acwr, run_km_7d, run_km_28d_avg, primary_title, primary_dist_km, primary_ep, primary_eph, ai_summary
+       FROM daily_metrics WHERE date >= ?1 ORDER BY date ASC`
+    )
+      .bind(cutoff)
+      .all(),
+    env.COACH_DB.prepare(
+      "SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
+    )
+      .bind(today)
+      .all(),
+    env.COACH_DB.prepare(
+      "SELECT id, note_date, until_date, note_type, content, created_at FROM runner_notes WHERE COALESCE(until_date, note_date) >= ?1 ORDER BY note_date ASC, id DESC LIMIT 30"
+    )
+      .bind(getTaipeiDateStr(-7))
+      .all(),
+    env.COACH_DB.prepare("SELECT key, value FROM runner_settings").all(),
+    fetchHistorySummary(env, days),
+    env.COACH_DB.prepare(
+      "SELECT AVG(primary_eph) AS avg_eph FROM (SELECT primary_eph FROM daily_metrics WHERE primary_eph IS NOT NULL ORDER BY date DESC LIMIT 10)"
+    ).first(),
+  ]);
+
+  const overrides = {};
+  for (const row of settingsRes.results || []) {
+    overrides[row.key] = row.value;
+  }
+  const latestRaw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
+  const latestCtx = safeJsonParse(latestRaw, {});
+
+  return jsonResponse({
+    ok: true,
+    days,
+    metrics: metricsRes.results || [],
+    races: racesRes.results || [],
+    notes: notesRes.results || [],
+    overrides,
+    history_summary: historySummary || {},
+    eph_avg: ephRes?.avg_eph ? Number(ephRes.avg_eph) : null,
+    latest_context: {
+      date: latestCtx.date || null,
+      ai_advice: latestCtx.ai_advice || "",
+      zones_text: latestCtx.zones_text || "",
+      eph_baseline_text: latestCtx.eph_baseline_text || "",
+      updated_at: latestCtx.updated_at || null,
+    },
+  });
+}
+
+async function handleTelegramUpdate(update, env, origin = "") {
   const msg = update?.message || update?.edited_message;
   if (!msg) return;
   const chatId = String(msg.chat?.id || "");
-  const expectedChatId = String(env.TG_CHAT_ID || "").trim();
+  const expectedChatId = getSecret(env, "TG_CHAT_ID");
   if (expectedChatId && chatId !== expectedChatId) {
     console.warn("TG webhook ignored unauthorized chatId", { incomingChatId: chatId, incomingLast4: chatId.slice(-4), expectedLast4: expectedChatId.slice(-4), chatType: msg.chat?.type });
     return;
@@ -464,7 +709,7 @@ async function handleTelegramUpdate(update, env) {
   const rawHead = firstSpaceIdx === -1 ? text : text.slice(0, firstSpaceIdx);
   const cmd = rawHead.split("@")[0].toLowerCase();
   const cmdArg = firstSpaceIdx === -1 ? "" : text.slice(firstSpaceIdx + 1).trim();
-  const tgToken = String(env.TG_TOKEN || "").trim();
+  const tgToken = getSecret(env, "TG_TOKEN");
 
   // 1. Handle GPX document upload
   if (msg.document && /\.gpx$/i.test(msg.document.file_name || "")) {
@@ -552,19 +797,39 @@ async function handleTelegramUpdate(update, env) {
       chatId,
       [
         "🤖 【AI_Coach 雙向互動指令】",
-        "• 直接傳送 `2027-03-21|大亞旺萊馬拉松|42.2` → 自動比對並新增目標賽事",
-        "• 直接傳送 `.gpx` 檔 → 計算總距離/爬升/EP（搭配說明 `YYYY-MM-DD|賽事名` 同步存檔）",
-        "• `筆記 內容` / `出差 YYYY-MM-DD[~YYYY-MM-DD] 內容` → 寫入 AI 教練排程考量",
-        "• `/races` → 查看雲端與排程賽事列表",
-        "• `/delrace YYYY-MM-DD|名稱` → 刪除目標賽事",
-        "• `/zones` → 查看手錶 Z1~Z5 心率區間與 LTHR",
-        "• `/eph` / `/predict 距離km 爬升m` → 查看爬坡 EPH 與預估完賽時間",
-        "• `/vdot 3:45` / `/pb 3:45` → 試算 VDOT 配速或更新全馬 PB",
-        "• `/weather` → 查詢目前座標即時與未來 6 小時天氣預報",
-        "• `/trend` → 查看近 7 筆 VO2Max / HRV / ACWR 歷史趨勢",
-        "• `/run` → 立即觸發 GitHub Actions 重算今日報表",
-        "• 直接打字問問題 → 依今日最新報表與筆記即時回答",
+        "• 直接傳送 2027-03-21|大亞旺萊馬拉松|42.2 → 自動比對並新增目標賽事",
+        "• 直接傳送 .gpx 檔 → 計算總距離/爬升/EP（搭配說明 YYYY-MM-DD|賽事名 同步存檔）",
+        "• 筆記 內容 / 出差 YYYY-MM-DD[~YYYY-MM-DD] 內容 → 寫入 AI 教練排程考量",
+        "• /dashboard → 取得私人戰情室一次性安全登入連結",
+        "• /races → 查看雲端與排程賽事列表",
+        "• /delrace YYYY-MM-DD|名稱 → 刪除目標賽事",
+        "• /zones → 查看手錶 Z1~Z5 心率區間與 LTHR",
+        "• /eph / /predict 距離km 爬升m → 查看爬坡 EPH 與預估完賽時間",
+        "• /vdot 3:45 / /pb 3:45 → 試算 VDOT 配速或更新全馬 PB",
+        "• /weather → 查詢目前座標即時與未來 6 小時天氣預報",
+        "• /trend → 查看近 7 筆 VO2Max / HRV / ACWR 歷史趨勢",
+        "• /run → 立即觸發 GitHub Actions 重算今日報表",
+        "• 直接打字問問題 → 依今日最新報表、即時賽事與筆記回答",
       ].join("\n")
+    );
+    return;
+  }
+
+  if (cmd === "/dashboard" || cmd === "/web") {
+    if (!env.COACH_KV || !getSecret(env, "COACH_INGEST_SECRET")) {
+      await sendTelegramMessage(env, chatId, "⚠️ 戰情室需綁定 COACH_KV 與 COACH_INGEST_SECRET。");
+      return;
+    }
+    const rand = new Uint8Array(24);
+    crypto.getRandomValues(rand);
+    const loginToken = bytesToHex(rand);
+    await env.COACH_KV.put(`dash_login:${loginToken}`, "1", { expirationTtl: 300 });
+    const baseUrl = String(env.DASHBOARD_PUBLIC_URL || origin || "").replace(/\/$/, "");
+    await sendTelegramMessage(
+      env,
+      chatId,
+      `📊 【AI_Coach 私人訓練戰情室】\n請點擊下方專屬連結進入（5 分鐘內單次有效，登入後憑證維持 7 天）：\n${baseUrl}/dashboard?token=${loginToken}`,
+      { disableWebPagePreview: true }
     );
     return;
   }
@@ -577,7 +842,7 @@ async function handleTelegramUpdate(update, env) {
       .bind(minDate)
       .all();
     if (!results || results.length === 0) {
-      await sendTelegramMessage(env, chatId, "📭 目前雲端尚無未來目標賽事。可直接傳 `YYYY-MM-DD|賽事名稱|距離km` 新增！");
+      await sendTelegramMessage(env, chatId, "📭 目前雲端尚無未來目標賽事。可直接傳 YYYY-MM-DD|賽事名稱|距離km 新增！");
       return;
     }
     const todayMs = new Date(`${minDate}T00:00:00Z`).getTime();
@@ -595,7 +860,7 @@ async function handleTelegramUpdate(update, env) {
   if (cmd === "/delrace") {
     const parsed = parseRaceLines(cmdArg);
     if (parsed.length === 0) {
-      await sendTelegramMessage(env, chatId, "格式請用：`/delrace YYYY-MM-DD|賽事名稱`");
+      await sendTelegramMessage(env, chatId, "格式請用：/delrace YYYY-MM-DD|賽事名稱");
       return;
     }
     const target = parsed[0];
@@ -617,7 +882,7 @@ async function handleTelegramUpdate(update, env) {
 
   if (cmd === "/zones") {
     const raw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
-    const ctxData = raw ? JSON.parse(raw) : {};
+    const ctxData = safeJsonParse(raw, {});
     await sendTelegramMessage(
       env,
       chatId,
@@ -631,7 +896,7 @@ async function handleTelegramUpdate(update, env) {
       "SELECT date, primary_title, primary_dist_km, primary_ep, primary_eph FROM daily_metrics WHERE primary_eph IS NOT NULL ORDER BY date DESC LIMIT 10"
     ).all();
     const raw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
-    const ctxData = raw ? JSON.parse(raw) : {};
+    const ctxData = safeJsonParse(raw, {});
     const lines = [ctxData.eph_baseline_text || "⛰️ 【近期爬坡／越野 EPH 紀錄】"];
     for (const r of results || []) {
       lines.push(`• ${r.date}: ${r.primary_title || "活動"} | ${r.primary_dist_km}km | EP ${r.primary_ep} | ${r.primary_eph} EPH`);
@@ -669,7 +934,7 @@ async function handleTelegramUpdate(update, env) {
     const pbVal = cmdArg;
     const v = calculateVdotPaces(pbVal);
     if (!v) {
-      await sendTelegramMessage(env, chatId, "⚠️ 請輸入正確全馬時間格式，例如 `/vdot 3:45` 或 `/pb 3:42:30`");
+      await sendTelegramMessage(env, chatId, "⚠️ 請輸入正確全馬時間格式，例如 /vdot 3:45 或 /pb 3:42:30");
       return;
     }
     if (isSetPb) {
@@ -691,7 +956,7 @@ async function handleTelegramUpdate(update, env) {
     const lat = env.DEFAULT_LAT || "25.03";
     const lon = env.DEFAULT_LON || "121.56";
     const wResp = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m&hourly=temperature_2m,precipitation_probability,wind_speed_10m&timezone=Asia%2FTaipei&forecast_days=1`
+      `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m&hourly=temperature_2m,precipitation_probability,wind_speed_10m&timezone=Asia%2FTaipei&forecast_days=2`
     );
     if (!wResp.ok) {
       await sendTelegramMessage(env, chatId, "⚠️ 氣象資料暫時無法取得。");
@@ -729,36 +994,23 @@ async function handleTelegramUpdate(update, env) {
   }
 
   if (cmd === "/run") {
-    if (!env.GH_DISPATCH_PAT) {
+    const dispatchRes = await triggerGitHubDispatch(env);
+    if (dispatchRes.error === "GH_DISPATCH_PAT_MISSING") {
       await sendTelegramMessage(env, chatId, "⚠️ 尚未設定 GH_DISPATCH_PAT Secret，無法遠端觸發 GitHub Actions。");
       return;
     }
-    const repo = env.GH_REPO || "flin1009/AI_Coach";
-    const wf = env.GH_WORKFLOW || "daily_task.yml";
-    const ghResp = await fetch(
-      `https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${env.GH_DISPATCH_PAT}`,
-          accept: "application/vnd.github+json",
-          "user-agent": "ai-coach-edge-worker",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ ref: "main" }),
-      }
-    );
-    if (ghResp.status === 204) {
-      await sendTelegramMessage(env, chatId, "🚀 已觸發 GitHub Actions `daily_task.yml` 重新運算，約 20~40 秒後報表會送達！");
+    if (dispatchRes.ok) {
+      await sendTelegramMessage(env, chatId, "🚀 已觸發 GitHub Actions daily_task.yml 重新運算，約 20~40 秒後報表會送達！");
     } else {
-      await sendTelegramMessage(env, chatId, `⚠️ 觸發失敗 (HTTP ${ghResp.status})，請確認 GH_DISPATCH_PAT 權限設定。`);
+      await sendTelegramMessage(env, chatId, `⚠️ 觸發失敗 (HTTP ${dispatchRes.status})，請確認 GH_DISPATCH_PAT 權限設定。`);
     }
     return;
   }
 
   // 4. Subjective runner note / travel blackout: "筆記 ..." or "出差 YYYY-MM-DD[~YYYY-MM-DD] ..."
-  if (/^(?:筆記|備註|體感|傷痛)\s*[:：]?\s+/i.test(text)) {
-    const content = text.replace(/^(?:筆記|備註|體感|傷痛)\s*[:：]?\s+/i, "").trim();
+  const noteMatch = /^(?:筆記|備註|體感|傷痛)(?:\s*[:：]\s*|\s+)(.+)$/is.exec(text);
+  if (noteMatch && noteMatch[1].trim()) {
+    const content = noteMatch[1].trim();
     const today = getTaipeiDateStr(0);
     const tomorrow = getTaipeiDateStr(1);
     await env.COACH_DB.prepare(
@@ -770,7 +1022,7 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  const tripMatch = /^(?:出差|鎖休|休跑|行程)\s*[:：]?\s+(\d{4}-\d{2}-\d{2})(?:[~～\-到](\d{4}-\d{2}-\d{2}))?\s*(.*)$/i.exec(text);
+  const tripMatch = /^(?:出差|鎖休|休跑|行程)(?:\s*[:：]\s*|\s+)(\d{4}-\d{2}-\d{2})(?:[~～\-到](\d{4}-\d{2}-\d{2}))?\s*(.*)$/i.exec(text);
   if (tripMatch) {
     const startDate = tripMatch[1];
     const untilDate = tripMatch[2] || startDate;
@@ -796,34 +1048,188 @@ async function handleTelegramUpdate(update, env) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const ingestSecret = getSecret(env, "COACH_INGEST_SECRET");
 
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonResponse({ ok: true, service: "ai-coach-edge" });
     }
 
     if (url.pathname === "/api/ingest" && request.method === "POST") {
-      const provided = request.headers.get("x-coach-secret") || "";
-      if (!(await timingSafeEquals(provided, env.COACH_INGEST_SECRET || ""))) {
+      const provided = (request.headers.get("x-coach-secret") || "").trim();
+      if (!(await timingSafeEquals(provided, ingestSecret))) {
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
       }
       return handleIngest(request, env);
     }
 
     if (url.pathname === "/api/bootstrap" && request.method === "GET") {
-      const provided = request.headers.get("x-coach-secret") || "";
-      if (!(await timingSafeEquals(provided, env.COACH_INGEST_SECRET || ""))) {
+      const provided = (request.headers.get("x-coach-secret") || "").trim();
+      if (!(await timingSafeEquals(provided, ingestSecret))) {
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
       }
       return handleBootstrap(env);
     }
 
+    if (url.pathname === "/dashboard" && request.method === "GET") {
+      const token = (url.searchParams.get("token") || "").trim();
+      if (token) {
+        if (!env.COACH_KV) {
+          return htmlResponse(renderAuthGateHtml("Worker 尚未綁定 COACH_KV，無法使用登入連結。"), 503);
+        }
+        const exists = await env.COACH_KV.get(`dash_login:${token}`);
+        if (!exists) {
+          return htmlResponse(renderAuthGateHtml("一次性登入連結已過期或已使用，請回 Telegram 輸入 /dashboard 重新取得。"), 401);
+        }
+        return htmlResponse(renderMagicLoginPostHtml(token), 200);
+      }
+      if (!(await isSessionCookieValid(request, env))) {
+        return htmlResponse(renderAuthGateHtml(), 401);
+      }
+      return htmlResponse(renderDashboardHtml(), 200);
+    }
+
+    if (url.pathname === "/dashboard/auth" && request.method === "POST") {
+      let token = "";
+      try {
+        const fd = await request.formData();
+        token = String(fd.get("token") || "").trim();
+      } catch {
+        return htmlResponse(renderAuthGateHtml("登入請求格式錯誤。"), 400);
+      }
+      if (!token || !env.COACH_KV) {
+        return htmlResponse(renderAuthGateHtml("無效的一次性登入憑證。"), 401);
+      }
+      const key = `dash_login:${token}`;
+      const exists = await env.COACH_KV.get(key);
+      if (!exists) {
+        return htmlResponse(renderAuthGateHtml("一次性登入連結已過期或已使用，請回 Telegram 輸入 /dashboard 重新取得。"), 401);
+      }
+      await env.COACH_KV.delete(key);
+      const cookieHeader = await createSessionCookieHeader(env, SESSION_TTL_SEC);
+      if (!cookieHeader) {
+        return htmlResponse(renderAuthGateHtml("Worker 尚未設定 COACH_INGEST_SECRET。"), 503);
+      }
+      return new Response(null, {
+        status: 303,
+        headers: {
+          location: "/dashboard",
+          "set-cookie": cookieHeader,
+          "cache-control": "no-store",
+        },
+      });
+    }
+
+    if (url.pathname.startsWith("/api/dashboard")) {
+      if (url.pathname === "/api/dashboard/logout" && request.method === "POST") {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": `${SESSION_COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`,
+          },
+        });
+      }
+      if (!(await isDashboardAuthorized(request, env))) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      if (request.method !== "GET") {
+        const reqOrigin = request.headers.get("origin");
+        if (reqOrigin && reqOrigin !== url.origin) {
+          return jsonResponse({ ok: false, error: "Forbidden origin" }, 403);
+        }
+      }
+
+      if (url.pathname === "/api/dashboard" && request.method === "GET") {
+        return handleDashboardData(env, url.searchParams.get("days"));
+      }
+
+      if (url.pathname === "/api/dashboard/races" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const raceDate = String(body.race_date || "").slice(0, 10);
+        const title = String(body.title || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raceDate) || !title) {
+          return jsonResponse({ ok: false, error: "請提供有效 YYYY-MM-DD 日期與賽事名稱" }, 400);
+        }
+        const distKm = body.distance_km != null && Number.isFinite(Number(body.distance_km)) && Number(body.distance_km) > 0
+          ? Math.round(Number(body.distance_km) * 10) / 10
+          : null;
+        const gainM = body.elevation_gain_m != null && Number.isFinite(Number(body.elevation_gain_m)) && Number(body.elevation_gain_m) >= 0
+          ? Math.round(Number(body.elevation_gain_m))
+          : null;
+        const res = await upsertRaceInD1(env, {
+          race_date: raceDate,
+          title,
+          distance_km: distKm,
+          elevation_gain_m: gainM,
+          source: "dashboard",
+        });
+        return jsonResponse({ ok: true, result: res });
+      }
+
+      if (url.pathname === "/api/dashboard/races" && request.method === "DELETE") {
+        const body = await request.json().catch(() => ({}));
+        const raceDate = String(body.race_date || "").slice(0, 10);
+        const title = String(body.title || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raceDate) || !title) {
+          return jsonResponse({ ok: false, error: "請提供賽事日期與名稱" }, 400);
+        }
+        const info = await env.COACH_DB.prepare(
+          "UPDATE races SET deleted = 1, updated_at = ?1 WHERE race_date = ?2 AND lower(trim(title)) = lower(trim(?3)) AND deleted = 0"
+        )
+          .bind(new Date().toISOString(), raceDate, title)
+          .run();
+        return jsonResponse({ ok: true, changes: info?.meta?.changes || 0 });
+      }
+
+      if (url.pathname === "/api/dashboard/notes" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const noteDate = String(body.note_date || "").slice(0, 10);
+        const untilRaw = body.until_date ? String(body.until_date).slice(0, 10) : null;
+        const noteType = body.note_type === "blackout" ? "blackout" : "note";
+        const content = String(body.content || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(noteDate) || !content) {
+          return jsonResponse({ ok: false, error: "請提供有效日期與筆記內容" }, 400);
+        }
+        const untilDate = untilRaw && /^\d{4}-\d{2}-\d{2}$/.test(untilRaw)
+          ? untilRaw
+          : (noteType === "note" && noteDate === getTaipeiDateStr(0) ? getTaipeiDateStr(1) : noteDate);
+        await env.COACH_DB.prepare(
+          "INSERT INTO runner_notes (note_date, until_date, note_type, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5)"
+        )
+          .bind(noteDate, untilDate, noteType, content, new Date().toISOString())
+          .run();
+        return jsonResponse({ ok: true });
+      }
+
+      if (url.pathname === "/api/dashboard/notes" && request.method === "DELETE") {
+        const id = Number(url.searchParams.get("id"));
+        if (!Number.isInteger(id) || id <= 0) {
+          return jsonResponse({ ok: false, error: "無效的筆記 ID" }, 400);
+        }
+        await env.COACH_DB.prepare("DELETE FROM runner_notes WHERE id = ?1").bind(id).run();
+        return jsonResponse({ ok: true });
+      }
+
+      if (url.pathname === "/api/dashboard/run" && request.method === "POST") {
+        const dispatchRes = await triggerGitHubDispatch(env);
+        if (!dispatchRes.ok) {
+          return jsonResponse({ ok: false, error: `GitHub dispatch failed (${dispatchRes.status})` }, dispatchRes.status === 503 ? 503 : 502);
+        }
+        return jsonResponse({ ok: true });
+      }
+
+      return jsonResponse({ ok: false, error: "Not Found" }, 404);
+    }
+
     if (url.pathname === "/tg/webhook" && request.method === "POST") {
-      if (!env.TG_SECRET_TOKEN && !env.TG_CHAT_ID) {
+      const tgSecret = getSecret(env, "TG_SECRET_TOKEN");
+      const tgChatId = getSecret(env, "TG_CHAT_ID");
+      if (!tgSecret && !tgChatId) {
         return jsonResponse({ ok: false, error: "Forbidden" }, 403);
       }
-      if (env.TG_SECRET_TOKEN) {
-        const tgSig = request.headers.get("x-telegram-bot-api-secret-token") || "";
-        if (!(await timingSafeEquals(tgSig, env.TG_SECRET_TOKEN))) {
+      if (tgSecret) {
+        const tgSig = (request.headers.get("x-telegram-bot-api-secret-token") || "").trim();
+        if (!(await timingSafeEquals(tgSig, tgSecret))) {
           return jsonResponse({ ok: false, error: "Forbidden" }, 403);
         }
       }
@@ -834,8 +1240,12 @@ export default {
         return jsonResponse({ ok: false, error: "Invalid update" }, 400);
       }
       ctx.waitUntil(
-        handleTelegramUpdate(update, env).catch((err) => {
+        handleTelegramUpdate(update, env, url.origin).catch(async (err) => {
           console.error("TG webhook handler error:", err);
+          const msgChatId = String(update?.message?.chat?.id || update?.edited_message?.chat?.id || "");
+          if (tgChatId && msgChatId === tgChatId) {
+            await sendTelegramMessage(env, msgChatId, `⚠️ Edge 處理訊息時發生異常，請稍後重試。`).catch(() => {});
+          }
         })
       );
       return jsonResponse({ ok: true });

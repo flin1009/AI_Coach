@@ -8,9 +8,10 @@
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automated-green.svg)](https://github.com/features/actions)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers_%2B_D1_%2B_KV-F38020.svg)](https://workers.cloudflare.com/)
 [![Garmin Personal API](https://img.shields.io/badge/Garmin-Personal_API-007cc3.svg)](https://connect.garmin.com/)
 [![Google Gemini](https://img.shields.io/badge/Google_Gemini-4_Hydrogen_%26_Flash-orange.svg)](https://ai.google.dev/)
-[![Telegram Bot](https://img.shields.io/badge/Telegram-Bot_Push-24A1DE.svg)](https://telegram.org/)
+[![Telegram Bot](https://img.shields.io/badge/Telegram-Two--Way_Coach-24A1DE.svg)](https://telegram.org/)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-2ea44f.svg)](https://flin1009.github.io/AI_Coach/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/flin1009/AI_Coach?style=social)](https://github.com/flin1009/AI_Coach/stargazers)
@@ -20,7 +21,7 @@
 
 > 🌐 **專案官方形象與互動介紹網站**：[https://flin1009.github.io/AI_Coach/](https://flin1009.github.io/AI_Coach/)（支援手機實機報表預覽、VDOT 跑力與有氧解耦率即時線上試算）
 
-**AI Coach** 是一個專為全馬、百K超馬與越野跑者打造的「**全自動化智慧訓練診斷與課表開立系統**」。系統每日透過 **GitHub Actions** 定時全自動排程執行（零伺服器成本），主動同步 **Garmin Connect** 跑步遙測數據與**近 90 天目標賽事倒數**，結合 **Open-Meteo** 當下歷史精準溫濕度氣象與未來時段預報，透過 **Google Gemini AI**（搭載跨世代多模型自動降級容錯技術）深度融合「**丹尼爾博士 VDOT 跑力公式**」、「**ACWR 急慢性負荷比**」、「**Joe Friel 前後半程有氧解耦率**」、「**前後半程跑姿退化對比**」與「**條件式爬升效率 EP / EPH**」，採用 **Telegram 手機減噪精簡版 ＋ AI 完整上下文雙軌分離架構**，每日產出 **Action-First 三段式決策菜單** 與 3 張高解析度圖表推播至跑者的 **Telegram**。
+**AI Coach v4.0** 是一個專為全馬、百K超馬與越野跑者打造的「**全自動化智慧訓練診斷、雙向 AI 教練與私人戰情室系統**」。系統每日透過 **GitHub Actions** 定時全自動排程執行（零伺服器成本），結合 **Cloudflare Workers + D1 + KV** 雲端底座，主動同步 **Garmin Connect** 跑步遙測數據、**近 90 天跨週期體能基準**、**雲端目標賽事與跑者主觀筆記**，整合 **Open-Meteo** 歷史微氣候與未來時段預報，並透過 **Google Gemini AI**（跨世代多模型自動降級容錯）深度融合 **VDOT**、**ACWR**、**有氧解耦率**、**跑姿退化對比** 與 **條件式爬升 EP / EPH**，產出 **Action-First 三段式決策菜單** 與 3 張高清圖表推播至 **Telegram**，同時支援隨時透過 Telegram 進行 **自然語言問答、上傳 `.gpx` 算爬升、管理賽事/筆記與開啟 `/dashboard` 私人戰情室**！
 
 ---
 
@@ -37,93 +38,109 @@
 
 ```mermaid
 flowchart TB
-    %% ================= 階段一：觸發、調度與資料採集 =================
-    subgraph STAGE1["<b>【第一階段】自動排程、流程協調調度與數據採集</b>"]
+    %% ================= 階段一：觸發、雲端同步與數據採集 =================
+    subgraph STAGE1["<b>【階段一】排程調度、雲端記憶回流與多源數據採集</b>"]
         direction LR
-        subgraph G_TRIG["⏰ 觸發與排程 (Trigger)"]
+        subgraph G_TRIG["⏰ 觸發層 (Triggers)"]
             direction TB
-            GHA["<b>GitHub Actions</b><br/>每日定時排程 (Cron)<br/>網頁按鈕手動觸發"]
+            GHA["<b>GitHub Actions</b><br/>每日清晨 Cron (03:23 TPE)<br/>支援 TG /run 與手動觸發"]
         end
 
-        subgraph G_CORE["⚙️ 核心調度中心 (Orchestrator)"]
+        subgraph G_CORE["⚙️ Python 核心引擎 (Orchestrator)"]
             direction TB
-            MAIN["<b>main.py</b><br/>主流程調度引擎<br/>昨日(D-1)分析 / 休整日判定"]
-            CONF["<b>config.py</b><br/>Secrets & 跑者設定"]
-            UTIL["<b>utils.py</b><br/>ACWR / VDOT / 解耦率 / EP-EPH / 跑姿退化"]
+            MAIN["<b>main.py</b><br/>昨日(D-1)分析 / 休整日模式<br/>雙軌分離 (TG精簡 + AI完整)"]
+            EDGE_PY["<b>edge_service.py</b><br/>Bootstrap 讀取 & Ingest 回寫"]
+            CONF["<b>config.py & utils.py</b><br/>VDOT / ACWR / 解耦率 / EP-EPH"]
         end
 
-        subgraph G_DATA["📡 數據採集層 (Data Services)"]
+        subgraph G_DATA["📡 外部數據採集 (Data Services)"]
             direction TB
-            GARMIN["<b>garmin_service.py</b><br/>Official Personal API Key + .FIT 解析<br/>活動(GAP/NP/Stamina)、HRV/睡眠、<b>races.json</b>"]
-            WEATHER["<b>weather_service.py</b><br/>Open-Meteo 氣象 API<br/>GPS 座標活動當下精準溫濕度"]
+            GARMIN["<b>garmin_service.py</b><br/>Personal API Key + .FIT 解析<br/>GAP/NP/Stamina, HRV/睡眠, races.json"]
+            WEATHER["<b>weather_service.py</b><br/>Open-Meteo 氣象 API<br/>活動當下微氣候 & 今日預報"]
         end
     end
 
     %% ================= 階段二：AI 推理、圖表與推播 =================
-    subgraph STAGE2["<b>【第二階段】AI 智慧診斷、3大獨立高清圖表與 Telegram 推播</b>"]
+    subgraph STAGE2["<b>【階段二】跨世代 AI 診斷、3 大獨立圖表與 Telegram 推播</b>"]
         direction LR
-        subgraph G_AI["🧠 智慧推理層 (AI Coach)"]
+        subgraph G_AI["🧠 AI 教練推理 (AI Coach)"]
             direction TB
-            AI["<b>ai_service.py</b><br/>Gemini 4 Hydrogen / 3.x / 2.5 備援<br/>Action-First 3 段式教練決策<br/><b>目標決策 ➔ 關鍵診斷 ➔ 補給處方</b>"]
+            AI["<b>ai_service.py</b><br/>Gemini 4 Hydrogen / 3.x / 2.5 備援<br/>融合 90d 歷史基準 & 跑者筆記<br/><b>🎯 決策 ➔ 🔍 診斷 ➔ 💧 處方</b>"]
         end
 
-        subgraph G_CHART["📊 專業遙測視覺化 (Charts)"]
+        subgraph G_CHART["📊 遙測圖表繪製 (Charts)"]
             direction TB
-            CHART["<b>chart_service.py</b><br/>Matplotlib 深色高科技風格<br/>3 張獨立高清大圖：<br/>• 📈 ACWR 負荷比量規圖<br/>• 💓 Z1~Z5 心率區間甜甜圈<br/>• ⚡ 各公里配速心率雙軸走勢"]
+            CHART["<b>chart_service.py</b><br/>3 張 Matplotlib 高清大圖：<br/>• 📈 ACWR 負荷比量規<br/>• 💓 Z1~Z5 心率甜甜圈<br/>• ⚡ 配速心率雙軸走勢"]
         end
 
-        subgraph G_PUSH["📲 雙軌推播層 (Notification)"]
+        subgraph G_PUSH["📲 推播與用戶端 (Delivery)"]
             direction TB
-            NOTIFY["<b>notifier.py</b><br/>兩段階梯式條件切分發送<br/>(資訊數據 / AI建議各一則)<br/>sendPhoto 高清圖片逐張發送"]
-            TG[("<b>Telegram 跑者手機</b><br/>💬 結構化深度日報 (含<b>賽事倒數</b>)<br/>🖼️ 3 張滿版大圖無壓縮呈現")]
+            NOTIFY["<b>notifier.py</b><br/>雙段訊息自動切分<br/>sendPhoto 滿版大圖推播"]
+            TG[("<b>Telegram 跑者手機</b><br/>💬 清晨 Action-First 日報<br/>🔄 隨時對話 / GPX / /dashboard")]
         end
+    end
+
+    %% ================= 階段三：Cloudflare Edge 雙向互動與戰情室 =================
+    subgraph STAGE3["<b>【階段三】Cloudflare Edge 雙向機器人、長記憶底座與私人戰情室</b>"]
+        direction LR
+        CF_WORKER["<b>ai-coach-edge Worker</b><br/>worker.js (Webhook / REST API)<br/>/dashboard Magic Link Auth"]
+        CF_DB[("<b>Cloudflare D1 + KV</b><br/>• daily_metrics (90d 跨週期基準)<br/>• races (軟刪除防復活) / notes / PB<br/>• KV latest_context & 模型快取")]
+        CF_UI["<b>私人訓練戰情室 (dashboard.js)</b><br/>互動 SVG 趨勢圖 (VO2/HRV/ACWR/EPH)<br/>賽事管理、筆記編輯與歷史歸檔檢索"]
     end
 
     %% 外部雲端節點
     GARMIN_CLOUD[("⌚ Garmin Connect 雲端")]
-    METEO_CLOUD[("🌤️ Open-Meteo 雲端測站")]
-    GEMINI_CLOUD[("✨ Google Gemini AI 雲端")]
+    METEO_CLOUD[("🌤️ Open-Meteo 測站")]
+    GEMINI_CLOUD[("✨ Google Gemini AI")]
 
     %% 連線關聯
-    GHA -->|1. 啟動環境| MAIN
-    CONF -.->|注入參數| MAIN
-    UTIL -.->|輔助計算| MAIN
+    GHA -->|1. 啟動日報| MAIN
+    CONF -.->|參數與公式| MAIN
+    MAIN <-->|2. Bootstrap 賽事/筆記/PB/90d基準| EDGE_PY
+    EDGE_PY <-->|GET /bootstrap & POST /ingest| CF_WORKER
 
-    MAIN -->|2. 調閱歷程、生理與目標賽事| GARMIN
-    GARMIN <-->|API 查詢| GARMIN_CLOUD
+    MAIN -->|3. 調閱活動與恢復| GARMIN
+    GARMIN <-->|Personal API / FIT| GARMIN_CLOUD
+    MAIN -->|4. 查詢氣象與預報| WEATHER
+    WEATHER <-->|API| METEO_CLOUD
 
-    MAIN -->|3. GPS座標與時間查詢| WEATHER
-    WEATHER <-->|歷史天候| METEO_CLOUD
+    MAIN -->|5. 彙整分析| AI
+    AI <-->|動態模型備援| GEMINI_CLOUD
+    MAIN -->|6. 產出 3 張圖表| CHART
+    STAGE1 ==>|數據就緒| STAGE2
 
-    MAIN -->|4. 彙整全維度數據與賽事| AI
-    AI <-->|多模型容錯調用| GEMINI_CLOUD
+    CHART -->|圖檔| NOTIFY
+    AI -->|教練處方| NOTIFY
+    NOTIFY -->|7. 早晨自動送達| TG
 
-    MAIN -->|5. 產出 3 張獨立大圖| CHART
-    STAGE1 ==>|完成數據採集| STAGE2
+    TG <-->|Webhook 雙向問答 / .gpx / 筆記 /races /run| CF_WORKER
+    CF_WORKER <-->|讀寫持久化狀態| CF_DB
+    CF_WORKER -->|Magic Link 登入 & API| CF_UI
+    CF_WORKER -.->|/run workflow_dispatch| GHA
+    CF_WORKER <-->|線上問答即時推理| GEMINI_CLOUD
 
-    CHART -->|傳遞圖檔清單| NOTIFY
-    AI -->|傳遞教練診斷與每日菜單| NOTIFY
-    NOTIFY -->|6. 逐項推播手機| TG
-
-    %% 高對比、大字體樣式定義 (深色高對比底色 + 純白粗體字，保證在 GitHub 淺色/深色模式下皆極度清晰)
+    %% 高對比樣式定義
     classDef triggerNode fill:#1e1b4b,stroke:#818cf8,stroke-width:2.5px,color:#ffffff;
     classDef coreNode fill:#0f172a,stroke:#38bdf8,stroke-width:2.5px,color:#ffffff;
     classDef dataNode fill:#064e3b,stroke:#34d399,stroke-width:2.5px,color:#ffffff;
     classDef aiNode fill:#3b0764,stroke:#c084fc,stroke-width:2.5px,color:#ffffff;
     classDef chartNode fill:#431407,stroke:#fb923c,stroke-width:2.5px,color:#ffffff;
     classDef pushNode fill:#083344,stroke:#22d3ee,stroke-width:2.5px,color:#ffffff;
+    classDef edgeNode fill:#451a03,stroke:#f59e0b,stroke-width:2.5px,color:#ffffff;
     classDef cloudNode fill:#1e293b,stroke:#94a3b8,stroke-width:2px,color:#ffffff;
 
-    class GHA,CACHE triggerNode;
-    class MAIN,CONF,UTIL coreNode;
+    class GHA triggerNode;
+    class MAIN,EDGE_PY,CONF coreNode;
     class GARMIN,WEATHER dataNode;
     class AI aiNode;
     class CHART chartNode;
     class NOTIFY,TG pushNode;
+    class CF_WORKER,CF_DB,CF_UI edgeNode;
     class GARMIN_CLOUD,METEO_CLOUD,GEMINI_CLOUD cloudNode;
 
     style STAGE1 fill:#0f141c,stroke:#334155,stroke-width:2px,color:#38bdf8
     style STAGE2 fill:#0f141c,stroke:#334155,stroke-width:2px,color:#38bdf8
+    style STAGE3 fill:#17120b,stroke:#92400e,stroke-width:2px,color:#fbbf24
     style G_TRIG fill:#161f2e,stroke:#475569,stroke-width:1px,color:#e2e8f0
     style G_CORE fill:#161f2e,stroke:#475569,stroke-width:1px,color:#e2e8f0
     style G_DATA fill:#161f2e,stroke:#475569,stroke-width:1px,color:#e2e8f0
@@ -219,6 +236,16 @@ $$
 * **純文字清晰分圈明細**：逐公里配速、心率、海拔上升、步頻與總時間以條理分明之格式排版，保證在所有裝置上完美相容。
 * **格式與符號淨化**：自動過濾 AI 產生的 `$\rightarrow$` LaTeX 符號為箭頭 `→`，並清理純文字模式會外露的 Markdown 語法（`**粗體**`、`###` 標題與 `* ` 條列），確保 Telegram 手機排版整潔。
 
+### 10. ☁️ Cloudflare Edge 雙向互動教練、跨週期記憶與私人戰情室 (`v4.0`)
+* **全免費邊緣持久化（Workers + D1 + KV）**：透過 [`edge_service.py`](edge_service.py) 與 [`cloudflare_worker/`](cloudflare_worker/src/worker.js) 將每日遙測摘要、目標賽事、跑者筆記與 PB 設定同步至雲端；未設定 Edge 變數時自動優雅降級，完全不影響原排程運作。
+* **Telegram 雙向互動指令與自然語言問答**：
+  * `YYYY-MM-DD|賽事名稱|距離km`：對話直接新增目標賽事（D1 唯一起重與軟刪除保護，不會因 `races.json` 重複或復活）。
+  * **上傳 `.gpx` 軌跡檔**：自動解析總距離、累積爬升／下降與 `EP`，並依近期平均 `EPH` 推估完賽時間。
+  * **`筆記 ...` / `出差 YYYY-MM-DD[~YYYY-MM-DD] ...`**：記錄手錶讀不到的肌肉痠痛或行程限制，自動納入當日問答與明早 AI 教練處方。
+  * **即時指令群**：`/dashboard`（一鍵開啟私人戰情室）、`/races`、`/delrace`、`/zones`（手錶 Z1~Z5 與 LTHR）、`/eph`、`/predict 距離 爬升`、`/vdot` / `/pb`、`/weather`（未來 6 小時降雨）、`/trend`（近 7 筆趨勢）、`/run`（遠端觸發 GitHub Actions 重算），以及直接打字提問（依今日上下文＋動態多世代模型備援即時回覆）。
+* **跨週期長期記憶反哺 AI**：`/api/bootstrap` 自動回傳 D1 近 90 日體能基準（VO2Max 區間、均 HRV/RHR、峰值週跑量與山路均 EPH），讓 AI 具備跨賽季比對能力。
+* **私人訓練戰情室 (`/dashboard`)**：採 Telegram 5 分鐘單次有效 Magic Link ＋ 簽章 `HttpOnly` Cookie 雙重保護，內建零依賴互動 SVG 趨勢圖（VO2Max/HRV/RHR、ACWR/跑量、EP/EPH）、賽事與筆記管理面板及歷史日報檢索歸檔。
+
 ---
 
 ## 📂 專案檔案結構 (File Structure)
@@ -235,11 +262,17 @@ AI_Coach/
 │   ├── assets/                  # 網站專用高解析度架構圖與遙測圖表
 │   ├── index.html               # 繁體中文官網 (Tailwind CSS + VDOT/解耦率線上試算)
 │   └── en.html                  # 英文版官網 (English Landing Page with Interactive Lab)
+├── cloudflare_worker/           # Cloudflare Workers + D1 + KV 雙向互動與戰情室服務
+│   ├── schema.sql               # D1 SQLite 資料庫結構 (daily_metrics, races, runner_notes, runner_settings)
+│   └── src/
+│       ├── worker.js            # Telegram Webhook、API Ingest/Bootstrap、GPX 解析與驗證路由
+│       └── dashboard.js         # 私人訓練戰情室 UI (零外部依賴深色儀表板 + SVG 互動趨勢圖)
 ├── tests/
-│   └── test_ai_coach.py         # 完整離線單元測試套件 (Mock Garmin/AI/Weather/Charts)
+│   └── test_ai_coach.py         # 完整離線單元測試套件 (Mock Garmin/AI/Weather/Charts/Edge)
 ├── requirements.txt             # 相依套件與相容版本定義
 ├── config.py                    # 集中管理 Secrets 環境變數與跑者個人化參數
-├── utils.py                     # VDOT 跑力、有氧解耦率、目標賽事倒數、ACWR 與生理恢復運算工具
+├── utils.py                     # VDOT 跑力、有氧解耦率、目標賽事倒數、ACWR、EP/EPH 與筆記格式化
+├── edge_service.py              # Cloudflare Edge Worker /api/bootstrap 與 /api/ingest 雙向同步客戶端
 ├── weather_service.py           # Open-Meteo 氣象 API 連線與歷史小時氣候模組
 ├── chart_service.py             # 專業運動遙測儀表板圖表繪製模組 (Matplotlib 深色高科技風格)
 ├── notifier.py                  # Telegram 機器人訊息分段推播 (條件切分+字數防護) 與高清圖檔發送
@@ -382,6 +415,8 @@ GitHub Secrets 是 GitHub 提供的加密環境變數庫。存放在這裡的帳
 | `GARMIN_API_KEY_EXPIRES_AT` | Personal API Key 到期日（到期前 TG 提醒） | `2027-12-14` | 格式 `YYYY-MM-DD`，換發新金鑰時同步更新此日期 |
 | `GARMIN_API_KEY_REMIND_DAYS` | 提前幾天在 TG 提醒金鑰到期 | `30` | 到期前 30 天起於每日推播尾端提醒 |
 | `TARGET_RACES` | 目標賽事清單（亦可寫於 `races.json`） | `未設定` | 支援 `2027-01-10\|Kaohsiung Marathon\|42.2; ...` 或 JSON |
+| `COACH_EDGE_URL` | Cloudflare Edge Worker 網址（選填） | `未設定` | 例 `https://ai-coach-edge.<subdomain>.workers.dev`（啟用雙向同步與戰情室） |
+| `COACH_INGEST_SECRET` | Cloudflare Edge 雙向驗證密鑰（選填） | `未設定` | 需與 Cloudflare Worker Secret `COACH_INGEST_SECRET` 一致 |
 | `GARMINTOKENS` | 舊版 Garmin OAuth Token (選填) | `未設定` | 僅在未設定 `GARMIN_PERSONAL_API_KEY` 時使用 |
 | `RUNNER_NAME` | 跑者稱呼 / 暱稱 | `Runner` | 填寫自己的稱呼，供 AI 教練抬頭與對話稱呼使用 |
 | `RUNNER_BIRTH_YEAR` | 出生年份 (四位數西元) | `1985` | 用於 AI 精準推算年齡、生理衰減與心率負荷（例如 `1988`） |

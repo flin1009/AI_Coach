@@ -98,9 +98,9 @@
   <aside aria-label="Announcement" class="bg-slate-900/90 border-b border-slate-800 py-2 px-4 text-xs text-center text-slate-400">
     <div class="max-w-7xl mx-auto flex items-center justify-center gap-2 flex-wrap">
       <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-sky-300 border border-slate-700">
-        v3.1 Action-First
+        v4.0 Edge &amp; Cockpit
       </span>
-      <span>全新進化：<b>Telegram / AI 雙軌減噪</b>、<b>5km 超馬彙整</b>、<b>跑姿退化與爬升 EP/EPH</b> ＋ <b>Action-First 3 段式教練決策</b></span>
+      <span>全新進化：<b>Cloudflare Workers + D1/KV</b>、<b>Telegram 雙向問答 / GPX / 筆記</b>、<b>90 日跨週期 AI 記憶</b> ＋ <b>/dashboard 私人戰情室</b></span>
       <a href="#features" class="text-sky-400 hover:text-sky-300 ml-1 font-medium underline">了解更多 &rarr;</a>
     </div>
   </aside>
@@ -119,7 +119,7 @@
             <span class="text-lg font-bold tracking-tight text-slate-100">
               AI Coach
             </span>
-            <span class="hidden sm:inline-block ml-2 text-xs px-2 py-0.5 rounded bg-slate-800/80 text-slate-400 border border-slate-700/60">Garmin + Gemini</span>
+            <span class="hidden sm:inline-block ml-2 text-xs px-2 py-0.5 rounded bg-slate-800/80 text-slate-400 border border-slate-700/60">Garmin + Gemini + Edge</span>
           </div>
         </a>
 
@@ -184,7 +184,7 @@
       <!-- 標籤 Badge -->
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-850 border border-slate-750 text-xs sm:text-sm text-slate-300 mb-6">
         <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-        <span>100% 免伺服器成本 • GitHub Actions 每日定時全自動排程</span>
+        <span>100% 免伺服器成本 • GitHub Actions + Cloudflare Edge 全自動排程與雙向互動</span>
       </div>
 
       <!-- 主標題 -->
@@ -195,7 +195,7 @@
 
       <!-- 副標題 -->
       <p class="text-slate-400 text-sm sm:text-base md:text-lg max-w-3xl mx-auto mb-10 leading-relaxed">
-        每天清晨自動同步 Garmin Connect 運動數據與近三個月賽事倒數，結合 Open-Meteo 當下歷史溫濕度，透過 Google Gemini 深度診斷，輸出 <span class="text-slate-200 font-medium">VDOT 靶心配速</span>、<span class="text-slate-200 font-medium">ACWR 負荷監控</span> 與 <span class="text-slate-200 font-medium">每日訓練菜單</span>，精準推播至 Telegram。
+        每天清晨自動同步 Garmin Connect、90 天跨週期基準與目標賽事，結合 Open-Meteo 歷史微氣候與 Cloudflare Edge 筆記，透過 Google Gemini 輸出 <span class="text-slate-200 font-medium">VDOT 靶心配速</span>、<span class="text-slate-200 font-medium">ACWR 負荷監控</span> 與 <span class="text-slate-200 font-medium">每日訓練菜單</span>，支援 Telegram 雙向追問、`.gpx` 解析與私人網頁戰情室。
       </p>
 
       <!-- 按鈕區 -->
@@ -544,6 +544,39 @@
           </p>
         </div>
 
+        <!-- Feature 10 -->
+        <div class="slate-surface rounded-xl p-5 hover:border-slate-700 transition-colors">
+          <div class="w-10 h-10 rounded-lg bg-slate-800 text-amber-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
+            <i class="fa-solid fa-comments"></i>
+          </div>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Telegram 雙向教練與 GPX 解析</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
+            Cloudflare Worker 支援隨時提問、上傳 <code class="text-sky-300">.gpx</code> 計算爬升與 EP 完賽預估、對話增刪賽事 (<code class="text-sky-300">/races</code> / <code class="text-sky-300">/delrace</code>)、查區間 (<code class="text-sky-300">/zones</code>) 及 <code class="text-sky-300">/run</code> 遠端重算。
+          </p>
+        </div>
+
+        <!-- Feature 11 -->
+        <div class="slate-surface rounded-xl p-5 hover:border-slate-700 transition-colors">
+          <div class="w-10 h-10 rounded-lg bg-slate-800 text-emerald-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
+            <i class="fa-solid fa-database"></i>
+          </div>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">D1 跨週期記憶與主觀筆記</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
+            透過 <code class="text-sky-300">筆記</code> 與 <code class="text-sky-300">出差</code> 指令補齊痠痛與行程限制；D1 累積近 90 日體能基準並自動回流 AI Prompt，實現跨賽季對比與雲端 PB 覆寫。
+          </p>
+        </div>
+
+        <!-- Feature 12 -->
+        <div class="slate-surface rounded-xl p-5 hover:border-slate-700 transition-colors">
+          <div class="w-10 h-10 rounded-lg bg-slate-800 text-purple-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
+            <i class="fa-solid fa-chart-area"></i>
+          </div>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">私人訓練戰情室 (/dashboard)</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
+            由 TG <code class="text-sky-300">/dashboard</code> 取得 5 分鐘單次安全連結登入，零 CDN 互動 SVG 呈現 VO2Max、HRV、ACWR 與 EPH 曲線，兼顧賽事／筆記管理與日報歸檔檢索。
+          </p>
+        </div>
+
       </div>
 
     </div>
@@ -755,22 +788,44 @@
           ARCHITECTURE & TELEMETRY
         </span>
         <h2 class="text-2xl sm:text-3xl font-bold text-slate-100 tracking-tight mt-3 mb-3">
-          端到端全自動化系統架構
+          端到端雙向雲端自動化系統架構 (v4.0)
         </h2>
         <p class="text-slate-400 text-xs sm:text-sm">
-          以事件與排程驅動的現代化 Python 架構，分層解耦數據採集、運動生理運算、AI 提示工程與即時通訊推播。
+          整合 GitHub Actions Python 分析引擎與 Cloudflare Edge (Workers + D1 + KV)，串聯數據採集、跨週期 AI 診斷、Telegram 雙向互動與私人戰情室。
         </p>
       </div>
 
       <!-- 架構大圖展示卡片 -->
-      <div class="slate-surface rounded-2xl p-4 sm:p-6 border border-slate-750 mb-12 relative overflow-hidden group">
-        <div class="relative rounded-xl overflow-hidden cursor-pointer" onclick="openLightbox('assets/architecture.png', 'AI Coach 完整端到端系統架構圖')">
-          <img src="assets/architecture.png" alt="AI Coach System Architecture" class="w-full h-auto object-cover group-hover:opacity-95 transition-opacity" />
+      <div class="slate-surface rounded-2xl p-4 sm:p-6 border border-slate-750 mb-8 relative overflow-hidden group">
+        <div class="relative rounded-xl overflow-hidden cursor-pointer" onclick="openLightbox('assets/architecture.png', 'AI Coach v4.0 端到端雙向雲端系統架構圖')">
+          <img src="assets/architecture.png" alt="AI Coach v4.0 System Architecture" class="w-full h-auto object-cover group-hover:opacity-95 transition-opacity" />
           <div class="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
             <span class="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm">
               <i class="fa-solid fa-magnifying-glass-plus"></i> 點擊放大查看 16:9 高清晰度全景圖
             </span>
           </div>
+        </div>
+      </div>
+
+      <!-- 三階段資料流程摘要卡片 -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-12">
+        <div class="slate-surface rounded-xl p-4 border border-slate-800">
+          <div class="text-xs font-bold text-sky-400 mb-1">STAGE 1 · 排程同步與採集</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            <code class="text-slate-300">main.py</code> 清晨 03:23 啟動，向 Edge <code class="text-slate-300">/api/bootstrap</code> 讀取雲端賽事、筆記、PB 與 90 日歷史基準，同步抓取 Garmin Personal API / <code class="text-slate-300">.FIT</code> 與 Open-Meteo 天候。
+          </p>
+        </div>
+        <div class="slate-surface rounded-xl p-4 border border-slate-800">
+          <div class="text-xs font-bold text-purple-400 mb-1">STAGE 2 · AI 推理與雙軌推播</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            <code class="text-slate-300">ai_service.py</code> 結合 VDOT、ACWR、解耦率、EP/EPH 與歷史基準產出 3 段式處方，<code class="text-slate-300">notifier.py</code> 推播精簡日報＋3 張圖表，並回寫 <code class="text-slate-300">/api/ingest</code> 歸檔。
+          </p>
+        </div>
+        <div class="slate-surface rounded-xl p-4 border border-slate-800">
+          <div class="text-xs font-bold text-amber-400 mb-1">STAGE 3 · 邊緣雙向與私人戰情室</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            <code class="text-slate-300">worker.js</code> 透過 Telegram Webhook 提供即時問答、GPX 爬升試算、賽事／筆記寫入與 <code class="text-slate-300">/run</code> 觸發，並以 Magic Link 開啟 <code class="text-slate-300">/dashboard</code> 互動 SVG 戰情室。
+          </p>
         </div>
       </div>
 
@@ -915,8 +970,8 @@
             <i class="fa-solid fa-sliders"></i>
           </div>
           <div>
-            <h4 class="text-xs sm:text-sm font-semibold text-slate-200">選填：目標賽事、Key 到期提醒與跑者設定 (GitHub Secrets / races.json)</h4>
-            <p class="text-xs text-slate-400">透過 <code class="text-slate-300">races.json</code> 或 <code class="text-slate-300">TARGET_RACES</code> 設定目標賽事，設定 <code class="text-slate-300">GARMIN_API_KEY_EXPIRES_AT</code> 啟用到期前 30 天 TG 提醒，並可自訂 <code class="text-slate-300">RUNNER_NAME</code>、<code class="text-slate-300">RUNNER_PB</code>、<code class="text-slate-300">RUNNER_BIRTH_YEAR</code> 與舊版 <code class="text-slate-300">GARMINTOKENS</code> 備援。</p>
+            <h4 class="text-xs sm:text-sm font-semibold text-slate-200">選填：目標賽事、Cloudflare Edge 雙向與跑者設定 (GitHub Secrets / races.json)</h4>
+            <p class="text-xs text-slate-400">透過 <code class="text-slate-300">races.json</code> 或 <code class="text-slate-300">TARGET_RACES</code> 設定目標賽事，設定 <code class="text-slate-300">COACH_EDGE_URL</code> 與 <code class="text-slate-300">COACH_INGEST_SECRET</code> 即可啟用 Telegram 雙向問答與 <code class="text-slate-300">/dashboard</code> 私人戰情室，並可設定 <code class="text-slate-300">GARMIN_API_KEY_EXPIRES_AT</code> 與 <code class="text-slate-300">RUNNER_PB</code>。</p>
           </div>
         </div>
         <a href="https://github.com/flin1009/AI_Coach#secrets-設定清單" target="_blank" rel="noopener noreferrer" 
@@ -999,6 +1054,20 @@
           </summary>
           <p class="mt-2.5 text-xs sm:text-sm text-slate-400 leading-relaxed pl-6">
             可以。只需編輯倉庫中的 <code class="text-sky-300">.github/workflows/daily_task.yml</code> 檔案，修改裡面的 <code class="text-amber-300">cron</code> 表達式即可（預設為 UTC 19:23，即台灣時間清晨 03:23 冷門分鐘觸發，避開整點尖峰並保留緩衝於 04:00 前送達；注意 GitHub 採用 UTC 時間，台灣時間需減去 8 小時）。
+          </p>
+        </details>
+
+        <!-- FAQ 5 -->
+        <details class="slate-surface rounded-xl p-4 sm:p-5 border border-slate-800 group">
+          <summary class="font-semibold text-slate-200 cursor-pointer list-none flex items-center justify-between text-sm sm:text-base">
+            <span class="flex items-center gap-2.5">
+              <i class="fa-solid fa-cloud text-purple-400 text-sm"></i>
+              <span>一定要部署 Cloudflare Worker 與戰情室才能使用嗎？</span>
+            </span>
+            <i class="fa-solid fa-chevron-down text-xs text-slate-500 group-open:rotate-180 transition-transform"></i>
+          </summary>
+          <p class="mt-2.5 text-xs sm:text-sm text-slate-400 leading-relaxed pl-6">
+            不一定。核心每日報表只需 GitHub Actions 即可免費運作；若再綁定 Cloudflare 免費方案（Workers + D1 + KV，每日 10 萬次免費請求且無需綁信用卡），即可解鎖 Telegram 雙向 AI 問答、<code class="text-sky-300">.gpx</code> 爬升試算、對話管理賽事／筆記、<code class="text-sky-300">/run</code> 遠端重算與 <code class="text-sky-300">/dashboard</code> 私人戰情室，且未設定時會優雅略過不影響原系統。
           </p>
         </details>
 
