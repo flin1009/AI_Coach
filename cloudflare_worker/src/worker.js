@@ -154,7 +154,11 @@ function parseGpxStats(gpxText) {
 }
 
 async function sendTelegramMessage(env, chatId, text) {
-  if (!env.TG_TOKEN || !chatId) return;
+  const token = String(env.TG_TOKEN || "").trim();
+  if (!token || !chatId) {
+    console.warn("sendTelegramMessage skipped: missing TG_TOKEN or chatId", { hasToken: Boolean(token), chatId });
+    return;
+  }
   const chunks = [];
   let rem = String(text || "");
   while (rem.length > 3900) {
@@ -166,11 +170,17 @@ async function sendTelegramMessage(env, chatId, text) {
   if (rem) chunks.push(rem);
 
   for (const chunk of chunks) {
-    await fetch(`https://api.telegram.org/bot${env.TG_TOKEN}/sendMessage`, {
+    const resp = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text: chunk }),
     });
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => "");
+      console.error("TG sendMessage failed:", resp.status, errBody);
+    } else {
+      console.log("TG sendMessage ok:", resp.status);
+    }
   }
 }
 
@@ -316,7 +326,8 @@ async function handleBootstrap(env) {
 }
 
 async function askGeminiWithContext(env, userQuestion) {
-  if (!env.GEMINI_API_KEY) {
+  const geminiKey = String(env.GEMINI_API_KEY || "").trim();
+  if (!geminiKey) {
     return "⚠️ Edge Worker 尚未設定 GEMINI_API_KEY Secret，暫無法線上問答。";
   }
   const latestRaw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
@@ -345,7 +356,7 @@ async function askGeminiWithContext(env, userQuestion) {
   const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
   for (const model of models) {
     const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
       {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -366,21 +377,26 @@ async function handleTelegramUpdate(update, env) {
   const msg = update?.message || update?.edited_message;
   if (!msg) return;
   const chatId = String(msg.chat?.id || "");
-  if (env.TG_CHAT_ID && chatId !== String(env.TG_CHAT_ID).trim()) {
-    return; // Ignore unauthorized chats silently
+  const expectedChatId = String(env.TG_CHAT_ID || "").trim();
+  if (expectedChatId && chatId !== expectedChatId) {
+    console.warn("TG webhook ignored unauthorized chatId", { incomingChatId: chatId, incomingLast4: chatId.slice(-4), expectedLast4: expectedChatId.slice(-4), chatType: msg.chat?.type });
+    return;
   }
+  console.log("TG webhook accepted", { chatType: msg.chat?.type, textLen: String(msg.text || msg.caption || "").length });
 
   const text = String(msg.text || msg.caption || "").trim();
+  const cmd = text.split(/\s+/)[0].split("@")[0].toLowerCase();
+  const tgToken = String(env.TG_TOKEN || "").trim();
 
   // 1. Handle GPX document upload
   if (msg.document && /\.gpx$/i.test(msg.document.file_name || "")) {
-    if (!env.TG_TOKEN) return;
+    if (!tgToken) return;
     if ((msg.document.file_size || 0) > MAX_GPX_BYTES) {
       await sendTelegramMessage(env, chatId, "⚠️ GPX 檔案超過 5MB 限制，請先簡化軌跡再傳送。");
       return;
     }
     const fileInfoResp = await fetch(
-      `https://api.telegram.org/bot${env.TG_TOKEN}/getFile?file_id=${encodeURIComponent(msg.document.file_id)}`
+      `https://api.telegram.org/bot${tgToken}/getFile?file_id=${encodeURIComponent(msg.document.file_id)}`
     );
     const fileInfo = await fileInfoResp.json();
     const filePath = fileInfo?.result?.file_path;
@@ -388,7 +404,7 @@ async function handleTelegramUpdate(update, env) {
       await sendTelegramMessage(env, chatId, "⚠️ 無法取得 Telegram GPX 檔案連結。");
       return;
     }
-    const gpxResp = await fetch(`https://api.telegram.org/file/bot${env.TG_TOKEN}/${filePath}`);
+    const gpxResp = await fetch(`https://api.telegram.org/file/bot${tgToken}/${filePath}`);
     const gpxText = await gpxResp.text();
     const stats = parseGpxStats(gpxText);
     if (!stats) {
@@ -452,7 +468,7 @@ async function handleTelegramUpdate(update, env) {
   }
 
   // 3. Slash commands
-  if (text === "/help" || text === "/start") {
+  if (cmd === "/help" || cmd === "/start") {
     await sendTelegramMessage(
       env,
       chatId,
@@ -475,7 +491,7 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  if (text === "/races") {
+  if (cmd === "/races") {
     const minDate = getTaipeiDateStr(0);
     const { results } = await env.COACH_DB.prepare(
       "SELECT race_date, title, distance_km, elevation_gain_m, source FROM races WHERE race_date >= ?1 ORDER BY race_date ASC"
@@ -521,7 +537,7 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  if (text === "/zones") {
+  if (cmd === "/zones") {
     const raw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
     const ctxData = raw ? JSON.parse(raw) : {};
     await sendTelegramMessage(
@@ -532,7 +548,7 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  if (text === "/eph") {
+  if (cmd === "/eph") {
     const { results } = await env.COACH_DB.prepare(
       "SELECT date, primary_title, primary_dist_km, primary_ep, primary_eph FROM daily_metrics WHERE primary_eph IS NOT NULL ORDER BY date DESC LIMIT 10"
     ).all();
@@ -593,7 +609,7 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  if (text === "/weather") {
+  if (cmd === "/weather") {
     const lat = env.DEFAULT_LAT || "25.03";
     const lon = env.DEFAULT_LON || "121.56";
     const wResp = await fetch(
@@ -616,7 +632,7 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  if (text === "/trend") {
+  if (cmd === "/trend") {
     const { results } = await env.COACH_DB.prepare(
       "SELECT date, vo2max, hrv, rhr, sleep_score, acwr, run_km_7d FROM daily_metrics ORDER BY date DESC LIMIT 7"
     ).all();
@@ -634,7 +650,7 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  if (text === "/run") {
+  if (cmd === "/run") {
     if (!env.GH_DISPATCH_PAT) {
       await sendTelegramMessage(env, chatId, "⚠️ 尚未設定 GH_DISPATCH_PAT Secret，無法遠端觸發 GitHub Actions。");
       return;
