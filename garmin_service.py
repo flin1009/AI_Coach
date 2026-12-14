@@ -917,9 +917,10 @@ def get_configured_races_raw():
     return _load_configured_races()
 
 
-def fetch_upcoming_races(client, months_ahead=3, days_back=0, extra_races=None):
+def fetch_upcoming_races(client, months_ahead=3, days_back=0, extra_races=None, deleted_races=None):
     """取得未來指定月數內 (預設3個月/90天) 的目標賽事清單，並依日期去重排序
     - 優先讀取手動設定之目標賽事（TARGET_RACES 環境變數、races.json 與 extra_races 雲端賽事）
+    - 若雲端回傳 deleted_races 軟刪除清單，將自動過濾該批已被使用者取消的賽事
     - 若使用舊版 garminconnect 客戶端，亦會合併 Garmin 行事曆上的目標賽事
     - 支援透過 days_back 回溯過去數日 (例如 days_back=1 供昨日活動關聯前一天賽事，包含跨月初情境)
     - 解決跨月日曆網格與多來源重複問題 (依據 item.id 與 (date, normalized_title) 雙重去重)
@@ -935,6 +936,11 @@ def fetch_upcoming_races(client, months_ahead=3, days_back=0, extra_races=None):
         seen_ids = set()
         seen_date_titles = {}
         races = []
+        deleted_keys = {
+            (str(d.get("date", ""))[:10], str(d.get("title", "")).strip().lower())
+            for d in (deleted_races or [])
+            if isinstance(d, dict) and d.get("date") and d.get("title")
+        }
 
         def _append_race_item(item, require_event_type=False):
             if require_event_type:
@@ -956,6 +962,8 @@ def fetch_upcoming_races(client, months_ahead=3, days_back=0, extra_races=None):
 
             title = str(item.get("title") or item.get("eventTitle") or item.get("name") or "未命名賽事").strip()
             norm_key = (clean_date_str, title.lower())
+            if norm_key in deleted_keys:
+                return
             item_id = item.get("id") or item.get("eventId")
 
             dist_km = item.get("distance_km")

@@ -143,9 +143,15 @@ def _build_edge_ingest_payload(
     eph_baseline_str,
     primary_act=None,
     ep_eph_data=None,
+    candidate_models=None,
 ):
     """組裝送往 Cloudflare D1 / KV 的每日精簡指標與 AI 上下文"""
     sleep_sec = (recovery_metrics or {}).get("sleep_seconds")
+    clean_models = [
+        str(m).replace("models/", "")
+        for m in (candidate_models or [])
+        if m and str(m).strip()
+    ]
     return {
         "daily_metrics": {
             "date": today_date_str,
@@ -166,6 +172,7 @@ def _build_edge_ingest_payload(
             "primary_eph": ep_eph_data.get("eph_total") if isinstance(ep_eph_data, dict) else None,
         },
         "races": get_configured_races_raw(),
+        "candidate_models": clean_models,
         "ai_full_text": ai_full_text,
         "ai_advice": ai_advice,
         "ai_advice_summary": ai_advice[:600] if ai_advice else "",
@@ -284,8 +291,14 @@ def run_main_task():
 
         # 4. 取得未來目標賽事 (近三個月/90天)、昨日賽事 (D-1) 與近7日剛完賽賽事 (D-2~D-7)
         extra_edge_races = edge_boot.get("races") if isinstance(edge_boot.get("races"), list) else None
+        deleted_edge_races = edge_boot.get("deleted_races") if isinstance(edge_boot.get("deleted_races"), list) else None
+        race_kwargs = {}
         if extra_edge_races:
-            all_races = fetch_upcoming_races(client_garmin, months_ahead=3, days_back=7, extra_races=extra_edge_races)
+            race_kwargs["extra_races"] = extra_edge_races
+        if deleted_edge_races:
+            race_kwargs["deleted_races"] = deleted_edge_races
+        if race_kwargs:
+            all_races = fetch_upcoming_races(client_garmin, months_ahead=3, days_back=7, **race_kwargs)
         else:
             all_races = fetch_upcoming_races(client_garmin, months_ahead=3, days_back=7)
         yesterday_races = [r for r in all_races if r.get("days_left", 0) == -1]
@@ -423,6 +436,7 @@ def run_main_task():
                     ai_advice=ai_advice,
                     hr_zone_profile_str=hr_zone_profile_str,
                     eph_baseline_str=eph_baseline_str,
+                    candidate_models=candidate_models,
                 )
             )
             print(f"✅ 今日休整任務完成：{get_local_now()}")
@@ -744,6 +758,7 @@ def run_main_task():
                 eph_baseline_str=eph_baseline_str,
                 primary_act=latest_act,
                 ep_eph_data=ep_eph_data,
+                candidate_models=candidate_models,
             )
         )
         print(f"✅ 任務完成：{get_local_now()}")

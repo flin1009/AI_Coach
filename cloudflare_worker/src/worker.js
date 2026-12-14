@@ -184,16 +184,37 @@ async function sendTelegramMessage(env, chatId, text) {
   }
 }
 
+function cleanAiText(text) {
+  let out = String(text || "");
+  out = out.replace(/\$?\s*(?:\\rightarrow|\\to)\s*\$?/g, "→");
+  out = out.replace(/\*\*(.*?)\*\*/g, "$1");
+  out = out.replace(/(^|\n)#{1,6}\s*/g, "$1");
+  out = out.replace(/(^|\n)[ \t]*\*[ \t]+/g, "$1• ");
+  return out.trim();
+}
+
+
 async function upsertRaceInD1(env, { race_date, title, distance_km = null, elevation_gain_m = null, source = "manual" }) {
   const nowIso = new Date().toISOString();
   const cleanTitle = title.trim();
   const existing = await env.COACH_DB.prepare(
-    "SELECT id, distance_km, elevation_gain_m FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2))"
+    "SELECT id, distance_km, elevation_gain_m, deleted FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2))"
   )
     .bind(race_date, cleanTitle)
     .first();
 
   if (existing) {
+    if (existing.deleted === 1) {
+      if (source === "repo") {
+        return { status: "deleted_skipped", race_date, title: cleanTitle, distance_km: existing.distance_km, elevation_gain_m: existing.elevation_gain_m };
+      }
+      await env.COACH_DB.prepare(
+        "UPDATE races SET deleted = 0, distance_km = COALESCE(?1, distance_km), elevation_gain_m = COALESCE(?2, elevation_gain_m), source = ?3, updated_at = ?4 WHERE id = ?5"
+      )
+        .bind(distance_km, elevation_gain_m, source, nowIso, existing.id)
+        .run();
+      return { status: "inserted", race_date, title: cleanTitle, distance_km: distance_km ?? existing.distance_km, elevation_gain_m: elevation_gain_m ?? existing.elevation_gain_m };
+    }
     const needsDist = existing.distance_km == null && distance_km != null;
     const needsGain = elevation_gain_m != null && existing.elevation_gain_m !== elevation_gain_m;
     if (needsDist || needsGain) {
@@ -208,7 +229,7 @@ async function upsertRaceInD1(env, { race_date, title, distance_km = null, eleva
   }
 
   await env.COACH_DB.prepare(
-    "INSERT INTO races (race_date, title, distance_km, elevation_gain_m, source, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+    "INSERT INTO races (race_date, title, distance_km, elevation_gain_m, source, deleted, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)"
   )
     .bind(race_date, cleanTitle, distance_km, elevation_gain_m, source, nowIso, nowIso)
     .run();
@@ -282,6 +303,7 @@ async function handleIngest(request, env) {
   if (env.COACH_KV) {
     const kvPayload = {
       date: metrics.date || getTaipeiDateStr(),
+      candidate_models: Array.isArray(body.candidate_models) ? body.candidate_models : [],
       ai_full_text: body.ai_full_text || "",
       ai_advice: body.ai_advice || "",
       zones_text: body.zones_text || "",
@@ -298,9 +320,14 @@ async function handleBootstrap(env) {
   const minDate = getTaipeiDateStr(-7);
   const today = getTaipeiDateStr(0);
 
-  const [racesRes, notesRes, settingsRes] = await Promise.all([
+  const [racesRes, deletedRes, notesRes, settingsRes] = await Promise.all([
     env.COACH_DB.prepare(
-      "SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE race_date >= ?1 ORDER BY race_date ASC"
+      "SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
+    )
+      .bind(minDate)
+      .all(),
+    env.COACH_DB.prepare(
+      "SELECT race_date AS date, title FROM races WHERE deleted = 1 AND race_date >= ?1"
     )
       .bind(minDate)
       .all(),
@@ -320,9 +347,53 @@ async function handleBootstrap(env) {
   return jsonResponse({
     ok: true,
     races: racesRes.results || [],
+    deleted_races: deletedRes.results || [],
     notes: notesRes.results || [],
     overrides,
   });
+}
+
+async function resolveGeminiModels(env, geminiKey, syncedModels) {
+  const clean = (list) =>
+    [...new Set((list || []).map((m) => String(m || "").replace(/^models\//, "").trim()).filter(Boolean))];
+  const fallback = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const synced = clean(syncedModels);
+  if (synced.length > 0) return clean([...synced, ...fallback]);
+
+  const cachedRaw = env.COACH_KV ? await env.COACH_KV.get("models_cache") : null;
+  if (cachedRaw) {
+    try {
+      const parsed = clean(JSON.parse(cachedRaw));
+      if (parsed.length > 0) return clean([...parsed, ...fallback]);
+    } catch {}
+  }
+
+  try {
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`);
+    if (resp.ok) {
+      const data = await resp.json();
+      const byGen = new Map();
+      for (const m of data.models || []) {
+        if (!Array.isArray(m.supportedGenerationMethods) || !m.supportedGenerationMethods.includes("generateContent")) continue;
+        const name = String(m.name || "").replace(/^models\//, "");
+        if (!/(flash|hydrogen)/i.test(name) || /(image|tts|audio|live|thinking)/i.test(name)) continue;
+        const verM = /gemini-(\d+)(?:\.(\d+))?/i.exec(name);
+        if (!verM) continue;
+        const major = Number(verM[1]), minor = Number(verM[2] || 0);
+        const score = major * 1000 + minor * 10 - (/lite/i.test(name) ? 1 : 0);
+        const prev = byGen.get(major);
+        if (!prev || score > prev.score) byGen.set(major, { name, score });
+      }
+      const dynamic = [...byGen.entries()].sort((a, b) => b[0] - a[0]).map((e) => e[1].name);
+      if (dynamic.length > 0) {
+        if (env.COACH_KV) await env.COACH_KV.put("models_cache", JSON.stringify(dynamic), { expirationTtl: 21600 });
+        return clean([...dynamic, ...fallback]);
+      }
+    }
+  } catch (err) {
+    console.warn("Gemini dynamic model scan failed:", err);
+  }
+  return fallback;
 }
 
 async function askGeminiWithContext(env, userQuestion) {
@@ -353,7 +424,7 @@ async function askGeminiWithContext(env, userQuestion) {
     .filter(Boolean)
     .join("\n");
 
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const models = await resolveGeminiModels(env, geminiKey, latestCtx.candidate_models);
   for (const model of models) {
     const resp = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
@@ -365,10 +436,14 @@ async function askGeminiWithContext(env, userQuestion) {
         }),
       }
     );
-    if (!resp.ok) continue;
+    if (!resp.ok) {
+      const errSnippet = await resp.text().catch(() => "");
+      console.error("Gemini ask error:", model, resp.status, errSnippet.slice(0, 200));
+      continue;
+    }
     const data = await resp.json();
     const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (reply) return reply.replace(/\*\*/g, "").trim();
+    if (reply) return cleanAiText(reply);
   }
   return "⚠️ Gemini 暫時繁忙或連線異常，請稍後再試一次。";
 }
@@ -385,7 +460,10 @@ async function handleTelegramUpdate(update, env) {
   console.log("TG webhook accepted", { chatType: msg.chat?.type, textLen: String(msg.text || msg.caption || "").length });
 
   const text = String(msg.text || msg.caption || "").trim();
-  const cmd = text.split(/\s+/)[0].split("@")[0].toLowerCase();
+  const firstSpaceIdx = text.search(/\s/);
+  const rawHead = firstSpaceIdx === -1 ? text : text.slice(0, firstSpaceIdx);
+  const cmd = rawHead.split("@")[0].toLowerCase();
+  const cmdArg = firstSpaceIdx === -1 ? "" : text.slice(firstSpaceIdx + 1).trim();
   const tgToken = String(env.TG_TOKEN || "").trim();
 
   // 1. Handle GPX document upload
@@ -494,7 +572,7 @@ async function handleTelegramUpdate(update, env) {
   if (cmd === "/races") {
     const minDate = getTaipeiDateStr(0);
     const { results } = await env.COACH_DB.prepare(
-      "SELECT race_date, title, distance_km, elevation_gain_m, source FROM races WHERE race_date >= ?1 ORDER BY race_date ASC"
+      "SELECT race_date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
     )
       .bind(minDate)
       .all();
@@ -514,24 +592,24 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  if (text.startsWith("/delrace ")) {
-    const parsed = parseRaceLines(text.slice("/delrace ".length));
+  if (cmd === "/delrace") {
+    const parsed = parseRaceLines(cmdArg);
     if (parsed.length === 0) {
       await sendTelegramMessage(env, chatId, "格式請用：`/delrace YYYY-MM-DD|賽事名稱`");
       return;
     }
     const target = parsed[0];
     const info = await env.COACH_DB.prepare(
-      "DELETE FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2))"
+      "UPDATE races SET deleted = 1, updated_at = ?1 WHERE race_date = ?2 AND lower(trim(title)) = lower(trim(?3)) AND deleted = 0"
     )
-      .bind(target.race_date, target.title)
+      .bind(new Date().toISOString(), target.race_date, target.title)
       .run();
     const changes = info?.meta?.changes || 0;
     await sendTelegramMessage(
       env,
       chatId,
       changes > 0
-        ? `🗑️ 已刪除賽事：${target.race_date} ${target.title}`
+        ? `🗑️ 已刪除賽事（同步生效，不會因 races.json 復活）：${target.race_date} ${target.title}`
         : `⚠️ 找不到賽事：${target.race_date} ${target.title}`
     );
     return;
@@ -562,7 +640,7 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  const predictMatch = /^\/predict\s+(\d+(?:\.\d+)?)(?:\s+(\d+(?:\.\d+)?))?/i.exec(text);
+  const predictMatch = cmd === "/predict" ? /^(\d+(?:\.\d+)?)(?:\s+(\d+(?:\.\d+)?))?/.exec(cmdArg) : null;
   if (predictMatch) {
     const distKm = Number(predictMatch[1]);
     const gainM = predictMatch[2] ? Number(predictMatch[2]) : 0;
@@ -586,9 +664,9 @@ async function handleTelegramUpdate(update, env) {
     return;
   }
 
-  if (text.startsWith("/vdot ") || text.startsWith("/pb ")) {
-    const isSetPb = text.startsWith("/pb ");
-    const pbVal = text.slice(isSetPb ? 4 : 6).trim();
+  if (cmd === "/vdot" || cmd === "/pb") {
+    const isSetPb = cmd === "/pb";
+    const pbVal = cmdArg;
     const v = calculateVdotPaces(pbVal);
     if (!v) {
       await sendTelegramMessage(env, chatId, "⚠️ 請輸入正確全馬時間格式，例如 `/vdot 3:45` 或 `/pb 3:42:30`");
@@ -682,12 +760,13 @@ async function handleTelegramUpdate(update, env) {
   if (/^(?:筆記|備註|體感|傷痛)\s*[:：]?\s+/i.test(text)) {
     const content = text.replace(/^(?:筆記|備註|體感|傷痛)\s*[:：]?\s+/i, "").trim();
     const today = getTaipeiDateStr(0);
+    const tomorrow = getTaipeiDateStr(1);
     await env.COACH_DB.prepare(
       "INSERT INTO runner_notes (note_date, until_date, note_type, content, created_at) VALUES (?1, ?2, 'note', ?3, ?4)"
     )
-      .bind(today, today, content, new Date().toISOString())
+      .bind(today, tomorrow, content, new Date().toISOString())
       .run();
-    await sendTelegramMessage(env, chatId, `📝 已記錄主觀體感筆記（將於明早 AI 教練分析納入考量）：\n• ${content}`);
+    await sendTelegramMessage(env, chatId, `📝 已記錄主觀體感筆記（將於今日問答與明早 AI 教練分析納入考量）：\n• ${content}`);
     return;
   }
 

@@ -1620,6 +1620,29 @@ class TestMainFlow(unittest.TestCase):
             formatted_races = utils.format_upcoming_races(merged)
             self.assertIn("+2200m (EP 72.0)", formatted_races)
 
+            filtered = garmin_service.fetch_upcoming_races(
+                None,
+                months_ahead=3,
+                extra_races=merged,
+                deleted_races=[{"date": "2027-01-10", "title": "Kaohsiung Fubon Marathon"}],
+            )
+            self.assertEqual([r["title"] for r in filtered], ["山徑百K模擬賽"])
+
+        payload = main._build_edge_ingest_payload(
+            today_date_str="2026-12-14",
+            vo2_trend=None,
+            fitness_age_data=None,
+            recovery_metrics=None,
+            acwr_data={"acwr": 1.1},
+            mileage_data={"run_km_7d": 30.0, "run_km_28d_weekly_avg": 25.0},
+            ai_full_text="ctx",
+            ai_advice="adv",
+            hr_zone_profile_str="",
+            eph_baseline_str="",
+            candidate_models=["models/gemini-4-hydrogen", "models/gemini-3.0-flash"],
+        )
+        self.assertEqual(payload["candidate_models"], ["gemini-4-hydrogen", "gemini-3.0-flash"])
+
         # 驗證主觀筆記格式化
         notes_str = utils.format_runner_notes([
             {"note_date": "2026-12-14", "until_date": "2026-12-14", "note_type": "note", "content": "左小腿微痠"},
