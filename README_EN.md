@@ -8,8 +8,8 @@
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automated-green.svg)](https://github.com/features/actions)
-[![Garmin Connect](https://img.shields.io/badge/Garmin-Connect_API-007cc3.svg)](https://connect.garmin.com/)
-[![Google Gemini](https://img.shields.io/badge/Google_Gemini-Flash_AI-orange.svg)](https://ai.google.dev/)
+[![Garmin Personal API](https://img.shields.io/badge/Garmin-Personal_API-007cc3.svg)](https://connect.garmin.com/)
+[![Google Gemini](https://img.shields.io/badge/Google_Gemini-4_Hydrogen_%26_Flash-orange.svg)](https://ai.google.dev/)
 [![Telegram Bot](https://img.shields.io/badge/Telegram-Bot_Push-24A1DE.svg)](https://telegram.org/)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-2ea44f.svg)](https://flin1009.github.io/AI_Coach/en.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -54,7 +54,7 @@ flowchart TB
 
         subgraph G_DATA["📡 Data Ingestion Layer"]
             direction TB
-            GARMIN["<b>garmin_service.py</b><br/>Token / Credential Login<br/>Splits, HRV, <b>Recent & Upcoming Races</b>"]
+            GARMIN["<b>garmin_service.py</b><br/>Official Personal API Key + .FIT Parser<br/>GAP/NP/Stamina, HRV/Sleep, <b>races.json</b>"]
             WEATHER["<b>weather_service.py</b><br/>Open-Meteo Weather API<br/>On-the-spot Temp & Humidity"]
         end
     end
@@ -64,7 +64,7 @@ flowchart TB
         direction LR
         subgraph G_AI["🧠 AI Inference Layer"]
             direction TB
-            AI["<b>ai_service.py</b><br/>Gemini 2.5 / 2.0 Flash Failover<br/>Periodization & Phase Detection<br/><b>Adaptive Daily Workout Menu</b>"]
+            AI["<b>ai_service.py</b><br/>Gemini 4 Hydrogen / 3.x / 2.5 Failover<br/>Periodization & Phase Detection<br/><b>Adaptive Daily Workout Menu</b>"]
         end
 
         subgraph G_CHART["📊 Telemetry Visualization"]
@@ -137,12 +137,13 @@ flowchart TB
 
 ## 🌟 Core Highlights
 
-### 1. ⌚ Comprehensive Garmin Telemetry Analysis
-* **Core Performance**: Moving vs. elapsed time, distance, calories, avg/best pace, avg/max heart rate.
-* **Advanced Running Dynamics**: Full breakdown of **Running Power (W)**, **Cadence (spm)**, **Stride Length (m)**, **Vertical Oscillation (cm)**, **Stride Ratio (%)**, and **Ground Contact Time (ms)** to evaluate running economy and landing stress.
-* **Heart Rate Zones (Z1~Z5)**: Automatic time-in-zone and percentage calculations to examine metabolic stimulus.
-* **Physiological Load**: Aerobic & Anaerobic Training Effect (TE), Activity Training Load, and VO2 Max.
-* **Detailed Lap Breakdown**: Logs **per-lap distance** (`1.00km` / `400m` / `195m`), pace, heart rate, cadence, and elevation gain so interval splits and marathon finish laps are crystal clear.
+### 1. ⌚ Comprehensive Garmin Telemetry Analysis (Official Personal API + `.FIT`)
+* **Core Performance**: Moving vs. elapsed time, distance, calories, avg/best pace, **Grade Adjusted Pace (GAP)**, avg/max heart rate.
+* **Advanced Running Dynamics**: Full breakdown of **Running Power & Normalized Power (NP)**, **Cadence (spm)**, **Stride Length (m)**, **Vertical Oscillation (cm)**, **Stride Ratio (%)**, and **Ground Contact Time (ms)** to evaluate running economy and landing stress.
+* **Stamina & Physiological Drain**: Tracks **Real-time Stamina** (`begin` → `end` / `min %`), **Body Battery Drain**, and **Estimated Sweat Loss (`waterEstimated` mL)** to refine marathon and 100K/120K ultra fueling strategies.
+* **Heart Rate Zones (Z1~Z5) & Watch Thresholds**: Parses exact time-in-zone from `.FIT` files and automatically syncs your watch's **Z1~Z5 boundaries and LTHR**.
+* **Physiological Load**: Aerobic & Anaerobic Training Effect (TE + workload message), Activity Training Load, and VO2 Max.
+* **Detailed Lap Breakdown**: Decodes raw `.FIT` files for **per-lap distance** (`1.00km` / `400m` / `195m`), pace, heart rate, power, cadence, and elevation gain.
 * **Dual-Window Rolling Mileage**: Displays cumulative **7-day running distance (and run count)** alongside the **28-day weekly average** inside the ACWR block.
 
 ### 2. 🌤️ Historical Micro-Weather Ingestion (Open-Meteo)
@@ -195,17 +196,16 @@ $$
 * **Telemetry Visualization**: Automatically plots purple halfway split lines and decoupling badges on dual-axis trend charts, with adaptive X-axis ticks for 42+ marathon laps and IQR pace clamping for outlier cooldown/tail laps.
 
 ### 7. 🏆 Race Countdown, D-1 Race Debrief & Post-Race Recovery
-* **Garmin Calendar Race Ingestion**: Automatically retrieves confirmed goal races within the next 90 days while also looking back 7 days (including across month boundaries).
+* **Flexible Race Target Sources (`races.json` / `TARGET_RACES`)**: Since Garmin's official Personal API does not expose calendar endpoints, the system prioritizes [`races.json`](races.json) and the `TARGET_RACES` Secret (`YYYY-MM-DD|Title|Distance_km` or JSON, while still supporting legacy Garmin calendar fallback) to track races within the next 90 days and past 7 days.
 * **D-1 Race Attribution & 7-Day Recovery Guard**: On D+1, links yesterday's race name and distance directly into the AI prompt; on D+2 through D+7, carries recent race context into both active and rest-day reports so the coach prioritizes progressive post-race recovery.
-* **Smart Calendar De-duplication**: Filters overlapping monthly calendar API grids by unique `item.id`, eliminating duplicates.
-* **Race Countdown Cards**: Displays badges like `🚩 2026-10-25 (32 Days to go (~4 Weeks)) EVA Air Marathon | Half Marathon (21.1 km)`.
+* **Race Countdown Cards**: Displays badges like `🚩 2027-01-10 (27 Days to go (~3 Weeks)) Kaohsiung Fubon Marathon | 42.2km`.
 * **Periodization & Adaptive Menu**: Identifies current training phase (Base, Specific Prep, Peak, Taper) and formulates a specific daily menu.
 * **Weekday vs. Weekend Adaptive Logic**:
   * **Weekdays**: Provides a single core workout alongside dual execution options: **Morning Runners** (warmup/fasted fueling) vs. **Evening Runners** (afternoon nutrition/workday stress regulation).
   * **Weekends**: Prescribes a core long workout with dynamic 3-slot adaptations: **Afternoon (Top Pick)**, **Morning (Race Simulation)**, and **Evening (Short & Controlled)**.
 
-### 8. 🩺 HRV & Recovery Graceful Degradation
-* Ingests overnight **HRV (last night avg, 7-day baseline, balance status)**, **Resting Heart Rate (RHR)**, and **Body Battery**.
+### 8. 🩺 HRV, Sleep, Stress & Recovery Graceful Degradation
+* Ingests overnight **HRV (last night avg, 7-day avg, personal balanced baseline, 5-min peak, status)**, **Resting Heart Rate (+ 7-day avg)**, **Body Battery (Wake / Sleep Charge / Current)**, **Daily Stress Levels**, and **Sleep Quality (Total Duration, Sleep Score, Deep & REM stages)**.
 * **Zero-Crash Protection**: If watch is not worn during sleep, the system seamlessly bypasses this section without error; when present, it guides autonomic recovery assessments.
 
 ### 9. 📊 Standalone HD Telemetry Charts & Telegram Delivery
@@ -241,9 +241,11 @@ AI_Coach/
 ├── weather_service.py           # Open-Meteo API historical weather ingestion module
 ├── chart_service.py             # Professional Matplotlib dark-themed telemetry visualization
 ├── notifier.py                  # Telegram Bot multi-part message & photo delivery
-├── garmin_service.py            # Garmin Connect authentication, telemetry, HRV & races
+├── garmin_service.py            # Garmin Personal API Key auth, .FIT parsing, recovery/sleep & races
 ├── ai_service.py                # Gemini AI dynamic scanner, failover & periodized coaching
 ├── main.py                      # Main orchestration engine (GitHub Actions entry point)
+├── races.json                   # Target races config file (read by Personal API mode)
+├── races.example.json           # Example target races config file
 ├── test_garmin_calendar.py      # Diagnostic script for local/cloud calendar verification
 ├── .gitignore                   # Git exclusion rules
 ├── README.md                    # Traditional Chinese documentation
@@ -260,7 +262,7 @@ The system connects to 4 services. All of them can be used **100% free**:
 | :--- | :--- | :---: | :---: | :--- |
 | **Google Gemini API** | AI telemetry analysis, periodization & workout menus | **Yes** | Generous free tier | Apply via [Google AI Studio](https://aistudio.google.com/) |
 | **Telegram Bot API** | Automated report & chart delivery to mobile app | **Yes** | Free | Create bot via Telegram [@BotFather](https://t.me/botfather) |
-| **Garmin Connect** | Syncs activities, laps, dynamics & recovery data | **No special API** | Free | Uses standard Garmin account credentials |
+| **Garmin Connect** | Syncs activities, `.FIT` splits, sleep & recovery data | **Self-serve API Key** | Free | Generate Personal API Key in Garmin Connect Web settings |
 | **Open-Meteo API** | Fetches historical temperature & humidity by GPS/time | **No key needed** | Free (10,000 req/day) | Direct open access via [Open-Meteo](https://open-meteo.com/) |
 
 ---
@@ -300,13 +302,14 @@ Used to push scheduled reports and telemetry charts directly to your phone.
 
 ---
 
-### 3. ⌚ Garmin Connect Account (`GARMIN_EMAIL`, `GARMIN_PWD`, optional `GARMINTOKENS`)
-* Connects using the open-source library [`python-garminconnect`](https://github.com/cyberjunky/python-garminconnect).
-* **No Enterprise API Needed**: Simply provide the email and password you use to log into the mobile **Garmin Connect App**.
-* **Two-Factor Authentication (2FA) & OAuth Token Fallback (`GARMINTOKENS`)**: If 2FA is enabled or you want token-first cloud login, export an OAuth token JSON locally and store it in the optional `GARMINTOKENS` secret (if omitted or expired, the client falls back to `GARMIN_EMAIL` / `GARMIN_PWD`):
-  ```powershell
-  py -c "import getpass; from garminconnect import Garmin; e = input('Garmin Email: ').strip(); p = getpass.getpass('Garmin Password: '); g = Garmin(e, p, prompt_mfa=lambda: input('MFA Code: ').strip()); g.login(); print(); print(g.client.dumps())"
-  ```
+### 3. ⌚ Garmin Connect Authentication (Official Personal API Key Recommended)
+* **Option 1: Official Personal API Key (Recommended)**
+  * Garmin's Personal API lets individuals generate a read-only API key directly without storing account passwords or worrying about 2FA/SSO changes.
+  * **How to Generate**: Log in to **Garmin Connect Web** → **Profile & Account** → **Personal API Key** → **Create Key** (choose 30/90/180 days or up to 1 year), copy once, and save it to GitHub Secret `GARMIN_PERSONAL_API_KEY`.
+  * **Expiry Reminder**: Optionally set `GARMIN_API_KEY_EXPIRES_AT` (`YYYY-MM-DD`, defaults to `2027-12-14`) to receive automatic Telegram renewal reminders starting 30 days (`GARMIN_API_KEY_REMIND_DAYS`) before expiration.
+  * **Future Races**: Since Personal API does not expose calendar endpoints, maintain your goal races in [`races.json`](races.json) or the `TARGET_RACES` Secret (`YYYY-MM-DD|Title|Distance_km`).
+* **Option 2: Legacy Credentials / OAuth Token Fallback (Optional)**
+  * Backward-compatible with [`python-garminconnect`](https://github.com/cyberjunky/python-garminconnect) via `GARMINTOKENS` or `GARMIN_EMAIL` / `GARMIN_PWD` if `GARMIN_PERSONAL_API_KEY` is not set.
 
 ---
 
@@ -344,26 +347,30 @@ Encrypted environment variables stored securely in your GitHub repository:
 
 #### Secrets Reference Table
 
-##### A. Essential Authentication Secrets (5 Required)
+##### A. Essential Authentication Secrets (4 Required with Personal API)
 | Secret Name | Description | Example / Instructions |
 | :--- | :--- | :--- |
-| `GARMIN_EMAIL` | Garmin Connect login email | `your_account@email.com` |
-| `GARMIN_PWD` | Garmin Connect login password | Your Garmin account password |
+| `GARMIN_PERSONAL_API_KEY` | Official Garmin Personal API Key (Primary) | Generated via Garmin Connect Web Account Settings (no password needed) |
 | `TG_TOKEN` | Telegram Bot API Token | Token obtained from [@BotFather](https://t.me/botfather) |
 | `TG_CHAT_ID` | Telegram recipient Chat ID | Numeric ID obtained from [@userinfobot](https://t.me/userinfobot) |
 | `GEMINI_API_KEY` | Google Gemini API Key | Generated via [Google AI Studio](https://aistudio.google.com/) |
 
-##### B. Optional Personalization Parameters (Safe for Public Repos)
+> *(Legacy Fallback: If `GARMIN_PERSONAL_API_KEY` is omitted, `GARMINTOKENS` or `GARMIN_EMAIL` + `GARMIN_PWD` remain supported.)*
+
+##### B. Optional Personalization, Races & Key Reminder Parameters
 > [!TIP]
 > **Privacy by Design**: By injecting your name, birth year, PB, and coordinates via Secrets, your personal details **never appear in public source code**. If left unset, safe defaults are automatically applied.
 
 | Secret Name | Description | Default | Example |
 | :--- | :--- | :---: | :--- |
-| `GARMINTOKENS` | Garmin OAuth Token (Optional, token-first) | `None` | Accepts raw Token JSON or Base64 string; falls back to credentials when unset or expired |
+| `GARMIN_API_KEY_EXPIRES_AT` | Personal API Key expiry date for TG reminders | `2027-12-14` | Format `YYYY-MM-DD`; update when renewing your key |
+| `GARMIN_API_KEY_REMIND_DAYS` | Days before expiry to show TG reminder | `30` | Appends a renewal reminder to daily Telegram messages |
+| `TARGET_RACES` | Target races list (alternative to `races.json`) | `None` | `2027-01-10\|Kaohsiung Marathon\|42.2; ...` or JSON |
+| `GARMINTOKENS` | Legacy Garmin OAuth Token (Optional) | `None` | Used only when `GARMIN_PERSONAL_API_KEY` is not set |
 | `RUNNER_NAME` | Runner's name / nickname | `Runner` | Used in report headers and AI coaching prompts |
 | `RUNNER_BIRTH_YEAR` | 4-digit birth year | `1985` | Used by AI for age and heart-rate zone estimates |
 | `RUNNER_PB` | Marathon Personal Best (PB) | `3:45` | Used for VDOT derivations (e.g. `3:30` or `4:15`) |
-| `ZONE2_MAX_HR` | Zone 2 Aerobic Heart Rate Ceiling (bpm) | `140` | Upper limit for aerobic runs (e.g. `136` or `142`) |
+| `ZONE2_MAX_HR` | Fallback Zone 2 HR Ceiling (bpm) | `140` | Automatically superseded by watch Z2 ceiling when available |
 | `DEFAULT_LAT` | Fallback Latitude for Weather | `25.03` | Fallback for indoor/treadmill runs |
 | `DEFAULT_LON` | Fallback Longitude for Weather | `121.56` | Fallback for indoor/treadmill runs |
 
@@ -440,7 +447,7 @@ Your encouragement keeps this open-source project actively maintained and evolvi
 
 ## 🏷️ Keywords & Search Topics
 
-`#Garmin` `#GarminConnect` `#Marathon` `#MarathonTraining` `#Running` `#VDOT` `#JackDaniels` `#ACWR` `#AerobicDecoupling` `#SportsScience` `#GoogleGemini` `#Gemini25Flash` `#TelegramBot` `#OpenMeteo` `#GitHubActions` `#Python` `#Endurance` `#RunningCalculator` `#WorkoutPrescription` `#Automation`
+`#Garmin` `#GarminPersonalAPI` `#GarminConnect` `#Marathon` `#MarathonTraining` `#Running` `#VDOT` `#JackDaniels` `#ACWR` `#AerobicDecoupling` `#SportsScience` `#GoogleGemini` `#Gemini4Hydrogen` `#TelegramBot` `#OpenMeteo` `#GitHubActions` `#Python` `#Endurance` `#RunningCalculator` `#WorkoutPrescription` `#Automation`
 
 ---
 

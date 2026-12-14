@@ -96,9 +96,9 @@
   <aside aria-label="Announcement" class="bg-slate-900/90 border-b border-slate-800 py-2 px-4 text-xs text-center text-slate-400">
     <div class="max-w-7xl mx-auto flex items-center justify-center gap-2 flex-wrap">
       <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-sky-300 border border-slate-700">
-        v2.0 Full Auto
+        v3.0 Personal API
       </span>
-      <span>Major Upgrade: <b>Jack Daniels' VDOT Paces</b>, <b>Aerobic Decoupling %</b>, and <b>3-Month Race Countdown</b></span>
+      <span>Major Upgrade: <b>Garmin Personal API Key + .FIT Parsing</b>, <b>GAP / NP / Stamina / Sleep</b> &amp; <b>Gemini 4 Hydrogen</b></span>
       <a href="#features" class="text-sky-400 hover:text-sky-300 ml-1 font-medium underline">Learn More &rarr;</a>
     </div>
   </aside>
@@ -291,21 +291,23 @@
                 <!-- Message 1: Data Report -->
                 <div class="bg-[#182333] p-4 rounded-2xl rounded-tl-sm border border-slate-700/60 shadow-sm">
                   <div class="flex items-center justify-between text-sky-300 font-semibold mb-2 pb-1.5 border-b border-slate-750">
-                    <span>📊 [Runner Training Telemetry Report - gemini-2.5-flash]</span>
+                    <span>📊 [Runner Training Telemetry Report - gemini-4-hydrogen]</span>
                     <span class="text-[10px] text-slate-400 font-normal">Message 1/2</span>
                   </div>
                   <div class="text-slate-300 space-y-1.5 text-[11px] sm:text-xs leading-relaxed">
-                    <div>👤 Runner Profile: PB 3:45 | Born 1985 (Age 40)</div>
+                    <div>👤 Runner Profile: PB 3:45 | Born 1985 (Age 41)</div>
                     <div class="text-amber-300/90 font-medium">🎯 [VDOT 42.8 Target Paces] E 5:32~6:08 | M 5:12 | T 4:50 | I 4:26 | R 4:06</div>
+                    <div class="text-cyan-300/90">💓 [Watch Running HR Zones (HR_RESERVE | LTHR 162 | Max 180 bpm)] Z2: 108~125 bpm</div>
                     <div class="text-sky-300/90">🏆 [Upcoming Races (Next 90 Days Countdown)]</div>
-                    <div class="pl-2 text-slate-300">🚩 2026-10-25 (32 Days to go (~4 Weeks)) EVA Air Marathon | Half Marathon (21.1 km)</div>
-                    <div class="pt-1 text-slate-400">🩺 [Autonomic Recovery & Readiness]: HRV 58ms (Balanced) | RHR 48 bpm | Body Battery 86</div>
+                    <div class="pl-2 text-slate-300">🚩 2027-01-10 (27 Days to go (~3 Weeks)) Kaohsiung Fubon Marathon | 42.2km</div>
+                    <div class="pt-1 text-slate-400">🩺 [Autonomic &amp; Sleep Recovery]: RHR 50bpm (7d avg 51) | Wake Battery 86% (+48 sleep) | Stress 28 | HRV 58ms (Baseline 45~65 | Balanced) | Sleep 7h 15m (Score 84 | Deep 1h 32m | REM 1h 45m)</div>
                     <div class="text-emerald-300/90 font-medium">📈 [ACWR Workload Ratio]: 1.14 (Sweet Spot - Optimal Adaptation Zone)<br/><span class="text-slate-400 font-normal">• Mileage: 7d 42.60 km (4 runs) | 28d Weekly Avg 38.50 km</span></div>
                     <div class="border-t border-slate-700/60 pt-2 text-slate-300">
-                      🏃 [Yesterday's Activity Telemetry]: 2026-09-23 Evening Aerobic Endurance Run<br/>
-                      • Distance: 10.02 km | Total Time: 58:32 | Avg Pace: 5:50 /km<br/>
-                      • Avg HR: 134 bpm (Zone 2: 86%) | Running Power: 242 W<br/>
+                      🏃 [Yesterday's Activity Telemetry]: 2026-12-13 Sunday Long Aerobic Run<br/>
+                      • Distance: 10.02 km | Total Time: 58:32 | Avg Pace: 5:50 /km | GAP: 5:44 /km<br/>
+                      • Avg HR: 134 bpm (Zone 2: 86%) | Power: Avg 242 W | NP 248 W<br/>
                       • Cadence: 178 spm | Stride: 0.96 m | Vert Osc: 7.8 cm | GCT: 228 ms<br/>
+                      • 🔋 Drain: Stamina 98%→76% (Min 74%) | Body Battery -18% | Sweat Loss 920mL<br/>
                       • 💓 Decoupling: +1.4% (5:52 → 5:48, Negative Split -4s/km)<br/>
                       • 🌤️ Weather: 24.2°C | Humidity 72% | Feels Like 25.5°C
                     </div>
@@ -376,14 +378,14 @@
                 <!-- Message 1: Rest Day Data -->
                 <div class="bg-[#182333] p-4 rounded-2xl rounded-tl-sm border border-slate-700/60 shadow-sm">
                   <div class="flex items-center justify-between text-emerald-300 font-semibold mb-2 pb-1.5 border-b border-slate-750">
-                    <span>🌿 [Runner Rest Day & Supercompensation Report - gemini-2.5-flash]</span>
+                    <span>🌿 [Runner Rest Day & Supercompensation Report - gemini-4-hydrogen]</span>
                     <span class="text-[10px] text-slate-400 font-normal">Message 1/2</span>
                   </div>
                   <div class="text-slate-300 space-y-1.5 text-[11px] sm:text-xs leading-relaxed">
-                    <div>👤 Runner Profile: PB 3:45 | Born 1985 (Age 40)</div>
+                    <div>👤 Runner Profile: PB 3:45 | Born 1985 (Age 41)</div>
                     <div class="text-amber-300/90 font-medium">🎯 [VDOT 42.8 Target Paces] E 5:32~6:08 | M 5:12 | T 4:50 | I 4:26 | R 4:06</div>
-                    <div class="text-sky-300/90">🏆 [Upcoming Races]: 🚩 2026-10-25 EVA Air Half Marathon (32 Days to go)</div>
-                    <div class="pt-1 text-slate-400">🩺 [Autonomic Recovery]: HRV 62ms (Balanced) | RHR 46 bpm | Body Battery 92</div>
+                    <div class="text-sky-300/90">🏆 [Upcoming Races]: 🚩 2027-01-10 Kaohsiung Fubon Marathon (27 Days to go)</div>
+                    <div class="pt-1 text-slate-400">🩺 [Autonomic &amp; Sleep Recovery]: HRV 62ms (Baseline 45~65 | Balanced) | RHR 48bpm (7d avg 50) | Wake Battery 92% | Sleep 7h 40m (Score 88)</div>
                     <div class="text-emerald-300/90 font-medium">📈 [ACWR Workload Ratio]: 0.98 (Optimal Absorption Sweet Spot)</div>
                     <div class="border-t border-slate-700/60 pt-2 text-slate-300">
                       📊 [Past 7 Activities Micro-Cycle]:<br/>
@@ -480,7 +482,7 @@
           </div>
           <h3 class="text-base font-semibold text-slate-100 mb-1.5">Race Debrief & Post-Race Recovery</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            Auto-syncs Garmin calendar races (next 90 days + past 7 days across month boundaries), triggers Race Day debriefs on D+1, and protects post-race recovery all week.
+            Tracks races over the next 90 days and past 7 days via <code class="text-sky-300">races.json</code> or <code class="text-sky-300">TARGET_RACES</code> (with legacy calendar support), triggering D+1 race debriefs and protecting post-race recovery all week.
           </p>
         </div>
 
@@ -511,9 +513,9 @@
           <div class="w-10 h-10 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
             <i class="fa-solid fa-gauge-high"></i>
           </div>
-          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Advanced Running Dynamics</h3>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Running Dynamics &amp; Stamina Drain</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            Running Power (W), Cadence (spm), Stride Length, Vertical Oscillation, Stride Ratio, and Ground Contact Time (GCT) running economy analysis.
+            Official Personal API + <code class="text-sky-300">.FIT</code> decoding unlocks Grade Adjusted Pace (GAP), Normalized Power (NP), Real-Time Stamina, Sweat Loss, Cadence, Stride, Vertical Oscillation, and GCT.
           </p>
         </div>
 
@@ -522,9 +524,9 @@
           <div class="w-10 h-10 rounded-lg bg-slate-800 text-indigo-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
             <i class="fa-solid fa-bed"></i>
           </div>
-          <h3 class="text-base font-semibold text-slate-100 mb-1.5">HRV & Recovery Degradation</h3>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">HRV, Sleep &amp; Watch HR Zone Sync</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            Integrates overnight HRV, Resting Heart Rate, and Body Battery; gracefully skips missing data without interrupting the workflow.
+            Integrates overnight HRV (with personal baseline), 7-day RHR avg, Wake Body Battery, Stress, Sleep Score/Deep/REM stages, and dynamically syncs watch Z1~Z5 zones &amp; LTHR.
           </p>
         </div>
 
@@ -867,13 +869,12 @@
             <div class="w-8 h-8 rounded-lg bg-sky-600 text-white font-bold text-sm flex items-center justify-center mb-4">
               2
             </div>
-            <h3 class="text-base font-semibold text-slate-100 mb-1.5">Configure 5 Secrets</h3>
+            <h3 class="text-base font-semibold text-slate-100 mb-1.5">Configure 4 Required Secrets</h3>
             <p class="text-slate-400 text-xs sm:text-sm leading-relaxed mb-4">
-              In your repo, go to <code class="text-sky-300">Settings &rarr; Secrets and variables &rarr; Actions</code> and input these 5 keys:
+              In your repo, go to <code class="text-sky-300">Settings &rarr; Secrets and variables &rarr; Actions</code> and input these 4 keys (using Garmin Personal API Key — no password needed):
             </p>
             <div class="space-y-1.5 font-mono text-[11px] text-slate-300 bg-[#0f1520] p-3 rounded-lg border border-slate-800">
-              <div class="flex justify-between"><span>GARMIN_EMAIL</span><span class="text-slate-500">Garmin Account</span></div>
-              <div class="flex justify-between"><span>GARMIN_PWD</span><span class="text-slate-500">Garmin Password</span></div>
+              <div class="flex justify-between"><span>GARMIN_PERSONAL_API_KEY</span><span class="text-slate-500">Garmin Web Settings</span></div>
               <div class="flex justify-between"><span>TG_TOKEN</span><span class="text-slate-500">BotFather Token</span></div>
               <div class="flex justify-between"><span>TG_CHAT_ID</span><span class="text-slate-500">Telegram Chat ID</span></div>
               <div class="flex justify-between"><span>GEMINI_API_KEY</span><span class="text-slate-500">Google AI Studio</span></div>
@@ -911,8 +912,8 @@
             <i class="fa-solid fa-sliders"></i>
           </div>
           <div>
-            <h4 class="text-xs sm:text-sm font-semibold text-slate-200">Optional: OAuth Token & Runner Settings (GitHub Secrets)</h4>
-            <p class="text-xs text-slate-400">Optionally add <code class="text-slate-300">GARMINTOKENS</code> (token-first auth with credential fallback) and customize <code class="text-slate-300">RUNNER_NAME</code>, <code class="text-slate-300">RUNNER_PB</code>, <code class="text-slate-300">RUNNER_BIRTH_YEAR</code>, and <code class="text-slate-300">ZONE2_MAX_HR</code>.</p>
+            <h4 class="text-xs sm:text-sm font-semibold text-slate-200">Optional: Target Races, Key Expiry Reminder &amp; Runner Settings</h4>
+            <p class="text-xs text-slate-400">Configure goal races via <code class="text-slate-300">races.json</code> or <code class="text-slate-300">TARGET_RACES</code>, set <code class="text-slate-300">GARMIN_API_KEY_EXPIRES_AT</code> for 30-day advance Telegram reminders, and customize <code class="text-slate-300">RUNNER_NAME</code>, <code class="text-slate-300">RUNNER_PB</code>, <code class="text-slate-300">RUNNER_BIRTH_YEAR</code>, or legacy <code class="text-slate-300">GARMINTOKENS</code>.</p>
           </div>
         </div>
         <a href="https://github.com/flin1009/AI_Coach#secrets-list" target="_blank" rel="noopener noreferrer" 
@@ -961,12 +962,12 @@
           <summary class="font-semibold text-slate-200 cursor-pointer list-none flex items-center justify-between text-sm sm:text-base">
             <span class="flex items-center gap-2.5">
               <i class="fa-solid fa-shield-halved text-emerald-400 text-sm"></i>
-              <span>Is my Garmin account login secure?</span>
+              <span>Is my Garmin account or Personal API Key secure?</span>
             </span>
             <i class="fa-solid fa-chevron-down text-xs text-slate-500 group-open:rotate-180 transition-transform"></i>
           </summary>
           <p class="mt-2.5 text-xs sm:text-sm text-slate-400 leading-relaxed pl-6">
-            Extremely secure. All credentials and optional <code class="text-sky-300">GARMINTOKENS</code> are stored inside your private GitHub Repository Secrets, encrypted via asymmetric public-key cryptography on GitHub's secure infrastructure. The code is 100% open-source Python, connecting directly from the GitHub runner to Garmin Connect with zero third-party proxies.
+            Extremely secure. Using the official read-only <code class="text-sky-300">GARMIN_PERSONAL_API_KEY</code> means <b>zero Garmin password storage</b>. All keys are stored in your private GitHub Repository Secrets, encrypted via asymmetric cryptography, and the bot automatically sends Telegram renewal reminders before key expiration.
           </p>
         </details>
 

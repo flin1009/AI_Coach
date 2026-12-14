@@ -206,9 +206,10 @@ _PLAIN_TEXT_FORMAT_RULE = (
 )
 
 
-def generate_coach_advice(client, candidate_models, report_text):
+def generate_coach_advice(client, candidate_models, report_text, zone2_max_hr=None):
     """依序調用候選模型進行教練分析 (支援 503 過載自動降級備援)"""
     tw_now, weekday_str, is_weekend = get_taiwan_weekday_info()
+    effective_z2_max = zone2_max_hr if zone2_max_hr else ZONE2_MAX_HR
     today_date_str = tw_now.date().isoformat()
     yesterday_dt = tw_now.date() - datetime.timedelta(days=1)
     weekday_names = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
@@ -247,23 +248,23 @@ def generate_coach_advice(client, candidate_models, report_text):
     prompt = f"""
     你是一位專業的馬拉松教練。請分析 {RUNNER_NAME} 的運動數據。
     時間基準：報告發送日（今日）為 {today_str} 清晨；本次深度復盤對象為昨日 {yesterday_str} 的訓練紀錄。
-    背景：{RUNNER_BIRTH_YEAR} 年生、全馬 PB {RUNNER_PB}、Zone 2 心率上限 {ZONE2_MAX_HR}bpm。
+    背景：{RUNNER_BIRTH_YEAR} 年生、全馬 PB {RUNNER_PB}、Zone 2 心率上限 {effective_z2_max}bpm。
 
     數據包含以下幾大維度：
-    A. 【丹尼爾 VDOT 靶心配速指針】：包含跑者在當前全馬 PB 換算之 VDOT 水準下的五大科學訓練靶心配速 (E/M/T/I/R)。
+    A. 【丹尼爾 VDOT 靶心配速指針 & 手錶心率區間 (若有)】：包含跑者在當前全馬 PB 換算之 VDOT 水準下的五大科學訓練靶心配速 (E/M/T/I/R)，以及手錶設定之 Z1~Z5 心率區間與 LTHR。
     B. 【急性與慢性負荷比 (ACWR)】：評估截至昨日之近 7 日急劇疲勞與近 28 日慢性體能之比值，判定目前處於甜點區 (Sweet Spot)、疲勞累積還是高受傷風險。
-    C. 【今日生理恢復狀態 (若有)】：包含夜間 HRV (7日均值/狀態)、靜止心率與身體電量，評估自律神經與中樞神經修復準備度。
+    C. 【今日生理恢復狀態 (若有)】：包含夜間 HRV (7日均值/基準區間/狀態)、靜止心率 (與7日均值)、身體電量 (起床/睡眠充電)、生活壓力與昨夜睡眠品質，評估自律神經與中樞神經修復準備度。
     D. 【目標賽事脈絡 (若有)】：包含「近期剛完賽目標賽事 (近7日內)」與距離今日 ({today_date_str}) 90 天內的「未來目標賽事」（比賽日期、距離與倒數/完賽天數）。
     E. 【今日訓練時段氣象預報 (若有)】：提供今日 ({today_str}) 清晨、下午與晚間的氣溫、體感、濕度、降雨機率與風速。
     F. 【近期訓練歷程 (截至昨日摘要)】：提供近一週的累積跑量、交叉訓練頻率與急劇疲勞脈絡。
-    G. 【昨日活動深度數據】：包含昨日 ({yesterday_str}) 主要活動的分圈、心率區間 (Z1~Z5)、前後半程有氧解耦率 (Decoupling %)、跑步動態、功率與當時環境氣象。
+    G. 【昨日活動深度數據】：包含昨日 ({yesterday_str}) 主要活動的分圈、心率區間 (Z1~Z5)、前後半程有氧解耦率 (Decoupling %)、等效平地配速 (GAP)、標準化功率 (NP)、體力 Stamina、估計流汗失水量、跑步動態與當時環境氣象。
 
     請針對以下重點提供深入分析與專業建議：(若活動沒有某些指標就不需強行分析；請明確區分「昨日活動復盤」與「今日訓練計畫」)
-    (Garmin手錶上的Zone劃分與一般Zone劃分不同，請在分析時注意到這一點。)
-    1. 【昨日活動型態判斷與品質點評】：請勿預設昨日訓練一定是 Zone 2。請依據實際配速、心率、心率區間分佈 (Z1~Z5)、功率、步頻與賽事標記，客觀判斷昨日 ({yesterday_str}) 這趟活動進行的是何種訓練（例如：正式賽事 (Race Day)、輕鬆恢復跑、Zone 2 有氧跑、馬拉松配速跑 MP、乳酸閾值/節奏跑 Tempo、間歇訓練 Interval、長距離慢跑 LSD 等）。若昨日活動數據或近期歷程已標註「🏁 賽事關聯 / 🏁 賽事標記 / 正式賽事」，務必直接將訓練型態判定為「正式賽事（並帶入賽事名稱與距離）」，改以實戰完賽策略、前後半程配速分配、心率控管與 VDOT 目標落差進行賽後復盤，切勿誤判為模擬跑或一般長距離訓練；否則請對照跑者的「丹尼爾 VDOT 靶心配速 (E/M/T/I/R)」點評執行強度是否達標。
-    2. 【跑步效率與有氧解耦診斷】：結合「前後半程有氧解耦率 (Decoupling %)」、「跑步功率 (W)」與「昨日環境氣象（溫濕度、體感、風速）」，精準診斷心率漂移情況（<5% 代表耐力底層極佳；>8% 代表顯著漂移），分析是導因於補水散熱問題（熱蓄積）還是該配速超出身體有氧能力。（註：若報告已標註「非穩態/間歇課表僅供參考」，請勿將間歇配速落差誤判為有氧能力不足。）
+    (Garmin手錶上的Zone劃分與一般Zone劃分不同，若報表有提供手錶實際心率區間與 LTHR，請直接以該手錶邊界為準。)
+    1. 【昨日活動型態判斷與品質點評】：請勿預設昨日訓練一定是 Zone 2。請依據實際配速、等效平地配速 (GAP)、心率、心率區間分佈 (Z1~Z5)、功率 (含 NP)、步頻與賽事標記，客觀判斷昨日 ({yesterday_str}) 這趟活動進行的是何種訓練（例如：正式賽事 (Race Day)、輕鬆恢復跑、Zone 2 有氧跑、馬拉松配速跑 MP、乳酸閾值/節奏跑 Tempo、間歇訓練 Interval、長距離慢跑 LSD 等）。若昨日活動數據或近期歷程已標註「🏁 賽事關聯 / 🏁 賽事標記 / 正式賽事」，務必直接將訓練型態判定為「正式賽事（並帶入賽事名稱與距離）」，改以實戰完賽策略、前後半程配速分配、心率控管與 VDOT 目標落差進行賽後復盤，切勿誤判為模擬跑或一般長距離訓練；否則請對照跑者的「丹尼爾 VDOT 靶心配速 (E/M/T/I/R)」點評執行強度是否達標。
+    2. 【跑步效率與有氧解耦診斷】：結合「前後半程有氧解耦率 (Decoupling %)」、「跑步功率 (W / NP)」與「昨日環境氣象（溫濕度、體感、風速）」，精準診斷心率漂移情況（<5% 代表耐力底層極佳；>8% 代表顯著漂移），分析是導因於補水散熱問題（熱蓄積）還是該配速超出身體有氧能力。（註：若報告已標註「非穩態/間歇課表僅供參考」，請勿將間歇配速落差誤判為有氧能力不足。）
     3. 【進階跑步動態診斷】：分析「步頻、步幅、垂直振幅、步幅比、觸地時間」，診斷跑姿經濟性、觸地負擔與潛在受傷風險。
-    4. 【昨日環境與生理耗損】：結合昨日活動當下「環境氣象」與地形起伏，評估外部環境對心率飄移、出汗量與耐力消耗的加成影響。
+    4. 【昨日環境與生理耗損】：結合昨日活動當下「環境氣象」、地形起伏與「Stamina 體力變化 / 電量消耗 / 估計流汗失水量」，評估外部環境與補給需求對心率飄移、出汗量與耐力消耗的加成影響。
     5. 【連續性與節奏】：檢查總時間與移動時間差距，評估昨日訓練停頓與連續性。
     {menu_instruction}
     
@@ -293,9 +294,10 @@ def generate_coach_advice(client, candidate_models, report_text):
     )
 
 
-def generate_rest_day_advice(client, candidate_models, report_text):
+def generate_rest_day_advice(client, candidate_models, report_text, zone2_max_hr=None):
     """依序調用候選模型進行休息日/超補償教練分析 (支援 503 過載自動降級備援)"""
     tw_now, weekday_str, is_weekend = get_taiwan_weekday_info()
+    effective_z2_max = zone2_max_hr if zone2_max_hr else ZONE2_MAX_HR
     today_date_str = tw_now.date().isoformat()
     yesterday_dt = tw_now.date() - datetime.timedelta(days=1)
     weekday_names = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
@@ -323,13 +325,13 @@ def generate_rest_day_advice(client, candidate_models, report_text):
     prompt = f"""
     你是一位專業的馬拉松耐力運動教練。
     時間基準：報告發送日（今日）為 {today_str} 清晨；跑者昨日 ({yesterday_str}) 為「休息日 / 無運動紀錄」。
-    背景：{RUNNER_NAME}，{RUNNER_BIRTH_YEAR} 年生、全馬 PB {RUNNER_PB}、Zone 2 心率上限 {ZONE2_MAX_HR}bpm。
+    背景：{RUNNER_NAME}，{RUNNER_BIRTH_YEAR} 年生、全馬 PB {RUNNER_PB}、Zone 2 心率上限 {effective_z2_max}bpm。
     
     在耐力訓練中，適當的休息與超補償 (Supercompensation) 是體能躍升與預防過度訓練的關鍵。
-    請根據跑者截至昨日的訓練歷程、近期剛完賽賽事 (若有)、ACWR 負荷、今日生理恢復數據與今日氣象預報，評估昨日休整後的超補償成果，並提供專業、科學且具體可行的「今日 ({today_str}) 體能評估與訓練建議」。
+    請根據跑者截至昨日的訓練歷程、近期剛完賽賽事 (若有)、ACWR 負荷、今日生理恢復數據（HRV、靜止心率、身體電量、生活壓力、昨夜睡眠）與今日氣象預報，評估昨日休整後的超補償成果，並提供專業、科學且具體可行的「今日 ({today_str}) 體能評估與訓練建議」。
 
     請針對以下 4 點重點提供分析與建議：
-    1. 【週期負荷與超補償診斷】：結合 ACWR (急劇與慢性負荷比)、今日生理恢復狀態 (若有 HRV/靜止心率/電量) 與近7日內完賽賽事/長距離高負荷紀錄，評估經過昨日休整後，身體目前處於賽後修復期、減量恢復期、最佳適應甜點期還是仍處疲勞警戒期。
+    1. 【週期負荷與超補償診斷】：結合 ACWR (急劇與慢性負荷比)、今日生理恢復狀態 (若有 HRV 與基準線/靜止心率與7日均值/起床電量/壓力佔比/睡眠分數與深睡 REM) 與近7日內完賽賽事/長距離高負荷紀錄，評估經過昨日休整後，身體目前處於賽後修復期、減量恢復期、最佳適應甜點期還是仍處疲勞警戒期。
     2. 【主動恢復與筋膜保養處方】：給予今日具體的身體保養指引（例如：泡沫軸滾筒放鬆、髖關節/小腿動態伸展或輕度步行）。
     3. 【營養、補水與修復關鍵】：針對耐力跑者的肌肉修復，提醒飲食重點（優質蛋白質攝取、水分電解質平衡與睡眠修復建議）。
     {rest_instruction}

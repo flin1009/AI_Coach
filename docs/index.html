@@ -98,9 +98,9 @@
   <aside aria-label="Announcement" class="bg-slate-900/90 border-b border-slate-800 py-2 px-4 text-xs text-center text-slate-400">
     <div class="max-w-7xl mx-auto flex items-center justify-center gap-2 flex-wrap">
       <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-sky-300 border border-slate-700">
-        v2.0 Full Auto
+        v3.0 Personal API
       </span>
-      <span>全新升級：支援<b>丹尼爾 VDOT 靶心配速</b>、<b>前後半程有氧解耦率</b>與<b>近三個月目標賽事倒數</b></span>
+      <span>全新升級：支援 <b>Garmin Personal API Key + .FIT 解析</b>、<b>GAP / NP / Stamina / 睡眠</b> 與 <b>Gemini 4 Hydrogen</b></span>
       <a href="#features" class="text-sky-400 hover:text-sky-300 ml-1 font-medium underline">了解更多 &rarr;</a>
     </div>
   </aside>
@@ -293,21 +293,23 @@
                 <!-- 訊息 1：數據報表 -->
                 <div class="bg-[#182333] p-4 rounded-2xl rounded-tl-sm border border-slate-700/60 shadow-sm">
                   <div class="flex items-center justify-between text-sky-300 font-semibold mb-2 pb-1.5 border-b border-slate-750">
-                    <span>📊 【跑者訓練數據日報 - gemini-2.5-flash】</span>
+                    <span>📊 【跑者訓練數據日報 - gemini-4-hydrogen】</span>
                     <span class="text-[10px] text-slate-400 font-normal">訊息 1/2</span>
                   </div>
                   <div class="text-slate-300 space-y-1.5 text-[11px] sm:text-xs leading-relaxed">
-                    <div>👤 跑者背景：PB 3:45 | 1985 年生 (40歲)</div>
+                    <div>👤 跑者背景：PB 3:45 | 1985 年生 (41歲)</div>
                     <div class="text-amber-300/90 font-medium">🎯 【VDOT 42.8 靶心配速】E 5:32~6:08 | M 5:12 | T 4:50 | I 4:26 | R 4:06</div>
+                    <div class="text-cyan-300/90">💓 【手錶跑步心率區間 (HR_RESERVE | LTHR 162 | Max 180 bpm)】Z2: 108~125 bpm</div>
                     <div class="text-sky-300/90">🏆 【未來目標賽事 (近三個月倒數)】</div>
-                    <div class="pl-2 text-slate-300">🚩 2026-10-25 (倒數 32 天 (約 4 週)) 長榮航空城市觀光半程馬拉松 | 21.1km</div>
-                    <div class="pt-1 text-slate-400">🩺 【夜間自律神經與準備度】：HRV 58ms (良好) | 靜止心率 48bpm | 身體電量 86</div>
+                    <div class="pl-2 text-slate-300">🚩 2027-01-10 (倒數 27 天 (約 3 週)) Kaohsiung Fubon Marathon | 42.2km</div>
+                    <div class="pt-1 text-slate-400">🩺 【生理恢復狀態】：RHR 50bpm (7日均值 51) | 電量 起床 86% / 睡眠 +48 | 壓力 28 | HRV 58ms (基準 45~65 | 均衡) | 睡眠 7h 15m (分數 84 | 深睡 1h 32m | REM 1h 45m)</div>
                     <div class="text-emerald-300/90 font-medium">📈 【ACWR 體能負荷比】：1.14 (Sweet Spot 最佳適應區間)<br/><span class="text-slate-400 font-normal">• 跑量統計：近7日 42.60 km (4 趟) | 近28日週均 38.50 km</span></div>
                     <div class="border-t border-slate-700/60 pt-2 text-slate-300">
-                      🏃 【昨日活動深度數據】：2026-09-23 晚間有氧耐力跑<br/>
-                      • 距離：10.02 km | 總耗時：58:32 | 平均配速：5:50 /km<br/>
-                      • 平均心率：134 bpm (Z2 佔比 86%) | 跑步功率：242 W<br/>
+                      🏃 【昨日活動深度數據】：2026-12-13 週日長距離有氧跑<br/>
+                      • 距離：10.02 km | 總耗時：58:32 | 配速：5:50 /km | 等效平地(GAP)：5:44 /km<br/>
+                      • 平均心率：134 bpm (Z2 佔比 86%) | 功率：平均 242 W | NP 248 W<br/>
                       • 步頻：178 spm | 步幅：0.96 m | 垂直振幅：7.8 cm | 觸地時間：228 ms<br/>
+                      • 🔋 耗損：體力 98%→76% (最低 74%) | 電量 -18% | 流汗失水 920mL<br/>
                       • 💓 解耦率：+1.4% (前半 5:52 → 後半 5:48，Negative Split -4s/km)<br/>
                       • 🌤️ 氣象：24.2°C | 濕度 72% | 體感 25.5°C
                     </div>
@@ -378,14 +380,14 @@
                 <!-- 訊息 1：休整日數據 -->
                 <div class="bg-[#182333] p-4 rounded-2xl rounded-tl-sm border border-slate-700/60 shadow-sm">
                   <div class="flex items-center justify-between text-emerald-300 font-semibold mb-2 pb-1.5 border-b border-slate-750">
-                    <span>🌿 【跑者今日休整與體能恢復日報 - gemini-2.5-flash】</span>
+                    <span>🌿 【跑者今日休整與體能恢復日報 - gemini-4-hydrogen】</span>
                     <span class="text-[10px] text-slate-400 font-normal">訊息 1/2</span>
                   </div>
                   <div class="text-slate-300 space-y-1.5 text-[11px] sm:text-xs leading-relaxed">
-                    <div>👤 跑者背景：PB 3:45 | 1985 年生 (40歲)</div>
+                    <div>👤 跑者背景：PB 3:45 | 1985 年生 (41歲)</div>
                     <div class="text-amber-300/90 font-medium">🎯 【VDOT 42.8 靶心配速】E 5:32~6:08 | M 5:12 | T 4:50 | I 4:26 | R 4:06</div>
-                    <div class="text-sky-300/90">🏆 【未來目標賽事】：🚩 2026-10-25 長榮航空半馬 (倒數 32 天)</div>
-                    <div class="pt-1 text-slate-400">🩺 【夜間生理修復】：HRV 62ms (均衡) | 靜止心率 46bpm | 身體電量 92</div>
+                    <div class="text-sky-300/90">🏆 【未來目標賽事】：🚩 2027-01-10 Kaohsiung Fubon Marathon (倒數 27 天)</div>
+                    <div class="pt-1 text-slate-400">🩺 【生理修復與睡眠】：HRV 62ms (基準 45~65 | 均衡) | RHR 48bpm (7日均值 50) | 起床電量 92% | 昨夜睡眠 7h 40m (分數 88)</div>
                     <div class="text-emerald-300/90 font-medium">📈 【ACWR 急慢性負荷比】：0.98 (體能吸收甜點區)</div>
                     <div class="border-t border-slate-700/60 pt-2 text-slate-300">
                       📊 【近 7 筆累積微週期訓練脈絡】：<br/>
@@ -483,7 +485,7 @@
           </div>
           <h3 class="text-base font-semibold text-slate-100 mb-1.5">目標賽事復盤與賽後恢復週期</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            自動調閱 Garmin 行事曆未來 90 天與近 7 日剛完賽賽事（支援跨月去重），昨日賽事直接走正式賽事復盤、賽後 7 日內保護漸進恢復，並自適應平日與週末時段。
+            透過 <code class="text-sky-300">races.json</code> 或 <code class="text-sky-300">TARGET_RACES</code>（並相容舊版行事曆）追蹤未來 90 天與近 7 日完賽賽事，昨日賽事自動復盤、賽後 7 日保護漸進恢復，並自適應平日與週末時段。
           </p>
         </div>
 
@@ -514,9 +516,9 @@
           <div class="w-10 h-10 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
             <i class="fa-solid fa-gauge-high"></i>
           </div>
-          <h3 class="text-base font-semibold text-slate-100 mb-1.5">高階跑步動態全解剖</h3>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">高階跑步動態與體力耗損</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            手錶跑步功率 (W)、步頻 (spm)、步幅、垂直振幅、步幅比與觸地時間 (GCT) 全面分析，診斷跑姿經濟性與落地衝擊風險。
+            透過官方 Personal API 與 <code class="text-sky-300">.FIT</code> 解析取得 GAP 等效平地配速、標準化功率 (NP)、Stamina 體力變化、預估流汗失水量與跑姿動態（步頻、步幅、振幅、GCT）。
           </p>
         </div>
 
@@ -525,9 +527,9 @@
           <div class="w-10 h-10 rounded-lg bg-slate-800 text-indigo-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
             <i class="fa-solid fa-bed"></i>
           </div>
-          <h3 class="text-base font-semibold text-slate-100 mb-1.5">HRV 與體能優雅降級</h3>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">HRV、睡眠與手錶心率同步</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            整合夜間 HRV 心率變異度、靜止心率 (RHR) 與身體電量；未配戴手錶入睡時自動優雅略過，絕不中斷主流程。
+            整合夜間 HRV（含個人基準區間）、7 日靜止心率均值、起床電量、生活壓力與睡眠分數/深睡/REM，並動態同步手錶 Z1~Z5 區間與 LTHR（未配戴時優雅略過）。
           </p>
         </div>
 
@@ -870,13 +872,12 @@
             <div class="w-8 h-8 rounded-lg bg-sky-600 text-white font-bold text-sm flex items-center justify-center mb-4">
               2
             </div>
-            <h3 class="text-base font-semibold text-slate-100 mb-1.5">設定 5 大必要 Secrets</h3>
+            <h3 class="text-base font-semibold text-slate-100 mb-1.5">設定 4 大必要 Secrets</h3>
             <p class="text-slate-400 text-xs sm:text-sm leading-relaxed mb-4">
-              在您的倉庫進入 <code class="text-sky-300">Settings &rarr; Secrets and variables &rarr; Actions</code>，填入以下 5 項安全金鑰：
+              在您的倉庫進入 <code class="text-sky-300">Settings &rarr; Secrets and variables &rarr; Actions</code>，填入以下 4 項安全金鑰（支援 Garmin 官方 Personal API Key，免存帳密）：
             </p>
             <div class="space-y-1.5 font-mono text-[11px] text-slate-300 bg-[#0f1520] p-3 rounded-lg border border-slate-800">
-              <div class="flex justify-between"><span>GARMIN_EMAIL</span><span class="text-slate-500">Garmin 帳號</span></div>
-              <div class="flex justify-between"><span>GARMIN_PWD</span><span class="text-slate-500">Garmin 密碼</span></div>
+              <div class="flex justify-between"><span>GARMIN_PERSONAL_API_KEY</span><span class="text-slate-500">Garmin 官網申請</span></div>
               <div class="flex justify-between"><span>TG_TOKEN</span><span class="text-slate-500">BotFather Token</span></div>
               <div class="flex justify-between"><span>TG_CHAT_ID</span><span class="text-slate-500">你的 Telegram ID</span></div>
               <div class="flex justify-between"><span>GEMINI_API_KEY</span><span class="text-slate-500">Google AI Studio</span></div>
@@ -914,8 +915,8 @@
             <i class="fa-solid fa-sliders"></i>
           </div>
           <div>
-            <h4 class="text-xs sm:text-sm font-semibold text-slate-200">選填：OAuth Token 與個人化跑者設定 (GitHub Secrets)</h4>
-            <p class="text-xs text-slate-400">支援選填 <code class="text-slate-300">GARMINTOKENS</code>（OAuth Token 優先登入／自動備援帳密），以及自訂 <code class="text-slate-300">RUNNER_NAME</code>、<code class="text-slate-300">RUNNER_PB</code> (如 3:45)、<code class="text-slate-300">RUNNER_BIRTH_YEAR</code> 與 <code class="text-slate-300">ZONE2_MAX_HR</code>。</p>
+            <h4 class="text-xs sm:text-sm font-semibold text-slate-200">選填：目標賽事、Key 到期提醒與跑者設定 (GitHub Secrets / races.json)</h4>
+            <p class="text-xs text-slate-400">透過 <code class="text-slate-300">races.json</code> 或 <code class="text-slate-300">TARGET_RACES</code> 設定目標賽事，設定 <code class="text-slate-300">GARMIN_API_KEY_EXPIRES_AT</code> 啟用到期前 30 天 TG 提醒，並可自訂 <code class="text-slate-300">RUNNER_NAME</code>、<code class="text-slate-300">RUNNER_PB</code>、<code class="text-slate-300">RUNNER_BIRTH_YEAR</code> 與舊版 <code class="text-slate-300">GARMINTOKENS</code> 備援。</p>
           </div>
         </div>
         <a href="https://github.com/flin1009/AI_Coach#secrets-設定清單" target="_blank" rel="noopener noreferrer" 
@@ -964,12 +965,12 @@
           <summary class="font-semibold text-slate-200 cursor-pointer list-none flex items-center justify-between text-sm sm:text-base">
             <span class="flex items-center gap-2.5">
               <i class="fa-solid fa-shield-halved text-emerald-400 text-sm"></i>
-              <span>我的 Garmin 帳號密碼安全嗎？</span>
+              <span>我的 Garmin 帳號密碼或 API Key 安全嗎？</span>
             </span>
             <i class="fa-solid fa-chevron-down text-xs text-slate-500 group-open:rotate-180 transition-transform"></i>
           </summary>
           <p class="mt-2.5 text-xs sm:text-sm text-slate-400 leading-relaxed pl-6">
-            非常安全。所有帳號密碼與選填 <code class="text-sky-300">GARMINTOKENS</code> 都是儲存在您個人私有的 GitHub Repository Secrets 中，經由 GitHub 伺服器進行非對稱加密（Asymmetric Encryption）。程式碼為 100% 開源純 Python，直接從 GitHub 虛擬機連線至 Garmin 官方，絕不經過任何第三方中繼伺服器。
+            非常安全。使用官方唯讀 <code class="text-sky-300">GARMIN_PERSONAL_API_KEY</code> 時<b>完全不需儲存 Garmin 帳號密碼</b>，金鑰儲存在您私有的 GitHub Repository Secrets 中並受非對稱加密保護，到期前系統還會透過 Telegram 自動提醒換發。程式碼為 100% 開源純 Python，直接從 GitHub 虛擬機連線至 Garmin 官方，絕不經過任何第三方中繼伺服器。
           </p>
         </details>
 

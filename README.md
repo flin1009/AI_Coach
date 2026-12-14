@@ -8,8 +8,8 @@
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automated-green.svg)](https://github.com/features/actions)
-[![Garmin Connect](https://img.shields.io/badge/Garmin-Connect_API-007cc3.svg)](https://connect.garmin.com/)
-[![Google Gemini](https://img.shields.io/badge/Google_Gemini-Flash_AI-orange.svg)](https://ai.google.dev/)
+[![Garmin Personal API](https://img.shields.io/badge/Garmin-Personal_API-007cc3.svg)](https://connect.garmin.com/)
+[![Google Gemini](https://img.shields.io/badge/Google_Gemini-4_Hydrogen_%26_Flash-orange.svg)](https://ai.google.dev/)
 [![Telegram Bot](https://img.shields.io/badge/Telegram-Bot_Push-24A1DE.svg)](https://telegram.org/)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-2ea44f.svg)](https://flin1009.github.io/AI_Coach/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -54,7 +54,7 @@ flowchart TB
 
         subgraph G_DATA["📡 數據採集層 (Data Services)"]
             direction TB
-            GARMIN["<b>garmin_service.py</b><br/>Token / 帳密雙軌登入<br/>活動、分圈、HRV、<b>昨日與未來賽事</b>"]
+            GARMIN["<b>garmin_service.py</b><br/>Official Personal API Key + .FIT 解析<br/>活動(GAP/NP/Stamina)、HRV/睡眠、<b>races.json</b>"]
             WEATHER["<b>weather_service.py</b><br/>Open-Meteo 氣象 API<br/>GPS 座標活動當下精準溫濕度"]
         end
     end
@@ -64,7 +64,7 @@ flowchart TB
         direction LR
         subgraph G_AI["🧠 智慧推理層 (AI Coach)"]
             direction TB
-            AI["<b>ai_service.py</b><br/>Gemini 2.5 / 2.0 Flash 備援<br/>自適應課表與<b>備賽週期判讀</b><br/><b>綜合開立每日具體訓練菜單</b>"]
+            AI["<b>ai_service.py</b><br/>Gemini 4 Hydrogen / 3.x / 2.5 備援<br/>自適應課表與<b>備賽週期判讀</b><br/><b>綜合開立每日具體訓練菜單</b>"]
         end
 
         subgraph G_CHART["📊 專業遙測視覺化 (Charts)"]
@@ -137,12 +137,13 @@ flowchart TB
 
 ## 🌟 核心功能亮點
 
-### 1. ⌚ 全維度 Garmin 數據深度解剖
-* **基礎運動表現**：移動與總耗時對比、距離、卡路里、平均/最佳配速、平均/最高心率。
-* **高階跑步動態 (Running Dynamics)**：全面解析 **跑步功率 (W)**、**步頻 (spm)**、**步幅 (m)**、**垂直振幅 (cm)**、**步幅比 (%)** 與 **觸地時間 (ms)**，診斷跑姿經濟性與著地負擔。
-* **心率區間分佈 (Z1~Z5)**：自動換算各區間累計時間與佔比，檢視能量系統刺激比例。
-* **生理負荷評估**：有氧/無氧訓練效果 (Training Effect, TE)、活動訓練負荷值 (Activity Training Load) 與 VO2 Max。
-* **詳細分圈明細**：逐圈記錄 **單圈距離**（`1.00km` / `400m` / `195m`）、配速、心率、步頻與爬升高度，間歇或尾圈距離一目瞭然。
+### 1. ⌚ 全維度 Garmin 數據深度解剖 (支援官方 Personal API + `.FIT`)
+* **基礎運動表現**：移動與總耗時對比、距離、卡路里、平均/最佳配速、**等效平地配速 (GAP)**、平均/最高心率。
+* **高階跑步動態 (Running Dynamics)**：全面解析 **跑步功率 / 標準化功率 (NP)**、**步頻 (spm)**、**步幅 (m)**、**垂直振幅 (cm)**、**步幅比 (%)** 與 **觸地時間 (ms)**，診斷跑姿經濟性與著地負擔。
+* **體力與生理耗損**：整合 **Stamina 即時體力變化**（起終與最低剩餘 %）、**Body Battery 電量消耗** 與 **預估流汗失水量 (mL)**，協助百K超馬與全馬補給策略復盤。
+* **心率區間分佈 (Z1~Z5) 與手錶動態邊界**：自動從 `.FIT` 解析各區間累計時間與佔比，並同步讀取手錶個人 **Z1~Z5 心率邊界與 LTHR 乳酸閾值**。
+* **生理負荷評估**：有氧/無氧訓練效果 (Training Effect, TE + 負荷評語)、活動訓練負荷值 (Activity Training Load) 與 VO2 Max。
+* **詳細分圈明細**：由原始 `.FIT` 檔逐圈解析 **單圈距離**（`1.00km` / `400m` / `195m`）、配速、心率、功率、步頻與爬升高度。
 * **雙視窗滾動跑量**：於 ACWR 區塊同步提供截至昨日的 **近 7 日累積跑量（含趟數）** 與 **近 28 日週均跑量**。
 
 ### 2. 🌤️ 歷史氣候精準還原 (Open-Meteo)
@@ -199,14 +200,13 @@ $$
 * **走勢圖視覺化**：於各公里配速心率雙軸走勢圖自動標繪半程分割線 (Halfway Split) 與解耦漂移數據徽章；面對全馬 42+ 圈會自動調整 X 軸刻度密度並裁剪極端慢速尾圈，確保曲線清晰不重疊。
 
 ### 7. 🏆 目標賽事倒數、昨日賽事復盤與賽後恢復週期 (Race Target & Recovery)
-* **Garmin 訓練行事曆目標賽事自動擷取**：系統自動檢索 Garmin Connect 日曆中未來三個月（90 天內）已報名之目標賽事（包含全馬、半馬或自訂路跑賽事），同時支援回溯近 7 日剛完賽賽事（涵蓋跨月初邊界）。
+* **多元目標賽事來源 (`races.json` / `TARGET_RACES`)**：因為 Garmin 官方 Personal API 未開放行事曆端點，系統優先讀取專案根目錄 [`races.json`](races.json) 與 `TARGET_RACES` Secret（支援 `YYYY-MM-DD|賽事名稱|距離km` 純文字或 JSON 格式，並仍相容舊版 Garmin 行事曆），自動追蹤未來三個月（90 天內）目標賽事與近 7 日剛完賽賽事。
 * **昨日賽事日關聯 & 7 日賽後恢復保護**：隔天（D+1）分析昨日比賽時自動帶入賽事名稱與距離進行正式賽事復盤；賽後第 2～7 天（D+2 ~ D+7）持續保留「近期剛完賽目標賽事」脈絡，避免休整日或恢復期過早開出高強度課表。
-* **跨月日曆網格智慧去重**：針對 Garmin Connect 月曆 API 前後週重疊問題，採用 `item.id` 唯一性集合進行去重，並嚴格依時間窗口過濾賽事，絕不重複列出。
-* **倒數週數與里程卡片**：於 Telegram 日報以清楚卡片呈現 `🚩 2026-10-25 (倒數 32 天 (約 4 週)) 2026 長榮航空城市觀光半程馬拉松 | 21.1km`（無賽事時自動優雅隱藏，不佔版面）。
+* **倒數週數與里程卡片**：於 Telegram 日報以清楚卡片呈現 `🚩 2027-01-10 (倒數 27 天 (約 3 週)) Kaohsiung Fubon Marathon | 42.2km`（無賽事時自動優雅隱藏，不佔版面）。
 * **備賽週期判讀與每日具體菜單**：Gemini AI 自動根據賽事倒數天數/週數，識別跑者當前處於何種備賽階段（基礎耐力期、專項速度期、高峰期、賽前減量期 Taper），結合近期的 ACWR 急性與慢性負荷比、今日生理恢復狀況與丹尼爾 VDOT 靶心配速，為跑者量身開立「**每日具體訓練菜單**」（指定訓練目的 E/M/T/I/R、預計公里數、精確靶心配速範圍與暖身收操指引）。系統更**智慧識別平日與週末**：平日開立基準核心課表並同時提供「晨跑族（動態熱身/空腹燃脂）vs. 夜跑族（能量儲備/壓力調控）」二擇一指南；週末則動態附上「下午起跑（首選）、晨間起跑（賽事模擬）、晚間起跑（短平快）」之 3 大起跑時段微調指南！
 
-### 8. 🩺 智慧生理指標優雅降級 (Graceful Degradation)
-* 自動安全讀取夜間 **HRV 心率變異度**（前夜平均、7日基準線、平衡狀態）、**靜止心率 (RHR)** 與 **身體電量**。
+### 8. 🩺 智慧生理恢復、睡眠品質與優雅降級 (Graceful Degradation)
+* 自動安全讀取夜間 **HRV 心率變異度**（前夜平均、7日均值、個人綠區基準、最高 5 分鐘與平衡狀態）、**靜止心率 (含 7 日均值)**、**身體電量 (起床電量 / 睡眠充電 / 目前電量)**、**全日壓力佔比** 與 **昨夜睡眠品質 (總時長、睡眠分數、深睡與 REM)**。
 * **零干擾防護**：若手錶未同步或未配戴入睡，系統自動無縫略過該區塊，絕不拋錯中斷；有數據時無縫融入 AI 提示詞評估中樞神經系統修復度。
 
 ### 9. 📊 專業遙測圖表與 Telegram 智慧推播
@@ -242,9 +242,11 @@ AI_Coach/
 ├── weather_service.py           # Open-Meteo 氣象 API 連線與歷史小時氣候模組
 ├── chart_service.py             # 專業運動遙測儀表板圖表繪製模組 (Matplotlib 深色高科技風格)
 ├── notifier.py                  # Telegram 機器人訊息分段推播 (條件切分+字數防護) 與高清圖檔發送
-├── garmin_service.py            # Garmin Connect 登入、活動歷程、分圈、每日生理與目標賽事調閱
+├── garmin_service.py            # Garmin Personal API Key 認證、.FIT 解析、生理/睡眠與賽事調閱
 ├── ai_service.py                # Gemini AI 模型動態掃描、備賽週期判讀與每日具體訓練菜單開立
 ├── main.py                      # 系統主協調調度核心引擎（GitHub Actions 執行入口點）
+├── races.json                   # 目標賽事設定檔（供 Personal API 模式讀取未來賽事）
+├── races.example.json           # 目標賽事設定範例檔
 ├── test_garmin_calendar.py      # 本機/雲端行事曆與目標賽事診斷測試腳本
 ├── .gitignore                   # Git 排除清單（忽略敏感檔案、快取、虛擬環境與本機記錄）
 ├── README.md                    # 專案詳細介紹與架構文檔 (繁體中文)
@@ -261,7 +263,7 @@ AI_Coach/
 | :--- | :--- | :---: | :---: | :--- |
 | **Google Gemini API** | 智慧教練數據分析、課表判讀與疲勞建議 | **需申請** | 免費額度足夠日常使用 | [Google AI Studio](https://aistudio.google.com/) 申請 API Key |
 | **Telegram Bot API** | 每日分析報表推播至手機 Telegram | **需申請** | 完全免費 | 透過 Telegram [@BotFather](https://t.me/botfather) 建立機器人 |
-| **Garmin Connect** | 取得手錶同步之活動、分圈與高階動態數據 | **無需特別申請** | 免費 | 使用個人 Garmin Connect 帳號密碼 |
+| **Garmin Connect** | 取得手錶同步之活動、`.FIT` 分圈、睡眠與生理恢復數據 | **自助申請 API Key** | 免費 | 登入 Garmin Connect 網頁版帳號設定產生 Personal API Key |
 | **Open-Meteo API** | 依活動 GPS 與時間查詢歷史氣溫與濕度 | **免申請 / 免 Key** | 開源免費 (非商業每日萬次) | 免註冊直接調用 [Open-Meteo Docs](https://open-meteo.com/) |
 
 ---
@@ -305,13 +307,14 @@ Gemini API 提供頂尖的生成式 AI 推理能力，用於深度解析跑者�
 
 ---
 
-### 3. ⌚ Garmin Connect 帳號說明 (`GARMIN_EMAIL`, `GARMIN_PWD`, 選填 `GARMINTOKENS`)
-* 本專案採用開源 Python 庫 [`python-garminconnect`](https://github.com/cyberjunky/python-garminconnect)，直接與 Garmin Connect 雲端伺服器進行同步。
-* **無需申請企業 API**：Garmin 官方的 Health API 通常僅對企業開放且審核門檻高，本專案只需填入您平時在手機 **Garmin Connect App 登入時使用的信箱與密碼** 即可。
-* **雙重驗證 (2FA) / 雲端限流備援 (`GARMINTOKENS`)**：若帳號開啟 2FA 或欲避免雲端 IP 重複觸發登入限流，可於本機登入一次後匯出 OAuth Token 並填入 `GARMINTOKENS` Secret（系統會優先以 Token 登入，失效時再自動降級為帳密登入）：
-  ```powershell
-  py -c "import getpass; from garminconnect import Garmin; e = input('Garmin Email: ').strip(); p = getpass.getpass('Garmin Password: '); g = Garmin(e, p, prompt_mfa=lambda: input('MFA Code: ').strip()); g.login(); print(); print(g.client.dumps())"
-  ```
+### 3. ⌚ Garmin Connect 認證說明（推薦使用官方 Personal API Key）
+* **方式一：官方 Personal API Key（首選推薦）**
+  * Garmin 已於 2026 年開放個人開發者免費申請 **Personal API Key**，無需儲存帳號密碼，也不受 2FA / SSO 登入改版影響。
+  * **申請步驟**：登入 **Garmin Connect Web** → 右上角 **Profile & Account（個人檔案與帳號）** → **Personal API Key** → 點擊 **Create Key**、選擇效期（30 / 90 / 180 天或最長 1 年）並複製（僅顯示一次），填入 GitHub Secret `GARMIN_PERSONAL_API_KEY`。
+  * **到期前自動提醒**：可選填 `GARMIN_API_KEY_EXPIRES_AT`（格式 `YYYY-MM-DD`，預設 `2027-12-14`），到期前 30 天（可調 `GARMIN_API_KEY_REMIND_DAYS`）起會在 Telegram 日報尾端自動提醒換發金鑰。
+  * **未來目標賽事輸入**：因為官方 Personal API 不提供行事曆端點，請直接編輯 [`races.json`](races.json) 或設定 Secret `TARGET_RACES`（支援 `YYYY-MM-DD|賽事名稱|距離km`）。
+* **方式二：舊版帳號密碼 / OAuth Token 備援（選填相容）**
+  * 若尚未切換至 Personal API Key，系統仍向下相容 [`python-garminconnect`](https://github.com/cyberjunky/python-garminconnect)，可填入 `GARMINTOKENS` 或 `GARMIN_EMAIL` / `GARMIN_PWD` 登入。
 
 ---
 
@@ -359,26 +362,30 @@ GitHub Secrets 是 GitHub 提供的加密環境變數庫。存放在這裡的帳
 
 #### 變數清單與預設值對照表
 
-##### A. 核心服務與 API 認證金鑰（必填 5 項）
+##### A. 核心服務與 API 認證金鑰（推薦 4 項搞定）
 | Secret 名稱 | 說明 | 範例與填寫方式 |
 | :--- | :--- | :--- |
-| `GARMIN_EMAIL` | Garmin Connect 登入信箱 | `your_account@email.com` |
-| `GARMIN_PWD` | Garmin Connect 登入密碼 | 個人 Garmin 登入密碼 |
+| `GARMIN_PERSONAL_API_KEY` | Garmin 官方 Personal API Key（首選） | 於 Garmin Connect Web 帳號設定產生（優先認證，不需填帳密） |
 | `TG_TOKEN` | Telegram Bot Token | 向 [@BotFather](https://t.me/botfather) 建立機器人取得之金鑰 |
 | `TG_CHAT_ID` | 接收訊息的 Telegram Chat ID | 透過 [@userinfobot](https://t.me/userinfobot) 查詢取得之純數字 ID |
 | `GEMINI_API_KEY` | Google Gemini API Key | 前往 [Google AI Studio](https://aistudio.google.com/) 免費建立 |
 
-##### B. 個人化跑者背景與氣象參數（建議填寫，完全保護隱私）
+> *(向下相容備援：若未設定 `GARMIN_PERSONAL_API_KEY`，亦可改填舊版 `GARMINTOKENS` 或 `GARMIN_EMAIL` + `GARMIN_PWD`。)*
+
+##### B. 個人化跑者背景、賽事與金鑰提醒參數（建議填寫，完全保護隱私）
 > [!TIP]
 > **隱私安全設計**：透過 GitHub Secrets 注入以下跑者參數，您的真實姓名、出生年、全馬成績與居住地座標**完全不會寫在公開的程式碼中**。若未設定這些 Secrets，系統亦會自動套用泛用預設值平穩運行。
 
 | Secret 名稱 | 說明 | 預設值參考 | 範例與填寫建議 |
 | :--- | :--- | :---: | :--- |
-| `GARMINTOKENS` | Garmin OAuth Token (選填，優先登入) | `未設定` | 支援原始 Token JSON 或 Base64 字串；未設定或過期時自動改用帳密登入 |
+| `GARMIN_API_KEY_EXPIRES_AT` | Personal API Key 到期日（到期前 TG 提醒） | `2027-12-14` | 格式 `YYYY-MM-DD`，換發新金鑰時同步更新此日期 |
+| `GARMIN_API_KEY_REMIND_DAYS` | 提前幾天在 TG 提醒金鑰到期 | `30` | 到期前 30 天起於每日推播尾端提醒 |
+| `TARGET_RACES` | 目標賽事清單（亦可寫於 `races.json`） | `未設定` | 支援 `2027-01-10\|Kaohsiung Marathon\|42.2; ...` 或 JSON |
+| `GARMINTOKENS` | 舊版 Garmin OAuth Token (選填) | `未設定` | 僅在未設定 `GARMIN_PERSONAL_API_KEY` 時使用 |
 | `RUNNER_NAME` | 跑者稱呼 / 暱稱 | `Runner` | 填寫自己的稱呼，供 AI 教練抬頭與對話稱呼使用 |
 | `RUNNER_BIRTH_YEAR` | 出生年份 (四位數西元) | `1985` | 用於 AI 精準推算年齡、生理衰減與心率負荷（例如 `1988`） |
 | `RUNNER_PB` | 馬拉松或主要目標賽事 PB | `3:45` | 個人全馬最佳成績（例如 `3:30` 或 `4:15`），供 AI 評估強度 |
-| `ZONE2_MAX_HR` | Zone 2 有氧耐力心率上限 (bpm) | `140` | 依個人心率儲備或乳酸閾值設定之有氧上限（例如 `136` 或 `142`） |
+| `ZONE2_MAX_HR` | Zone 2 有氧耐力心率上限備援值 (bpm) | `140` | 若成功讀取手錶個人心率區間設定，將自動以手錶 Z2 上限為主 |
 | `DEFAULT_LAT` | 預設生活圈緯度 | `25.03` | 用於跑步機或室內運動（無 GPS 軌跡）時之反查氣象備援座標 |
 | `DEFAULT_LON` | 預設生活圈經度 | `121.56` | 用於跑步機或室內運動（無 GPS 軌跡）時之反查氣象備援座標 |
 
@@ -455,7 +462,7 @@ on:
 
 ## 🏷️ 關鍵字索引 (Topics & Keywords)
 
-`#Garmin` `#GarminConnect` `#Marathon` `#MarathonTraining` `#Running` `#VDOT` `#JackDaniels` `#ACWR` `#AerobicDecoupling` `#SportsScience` `#GoogleGemini` `#Gemini25Flash` `#TelegramBot` `#OpenMeteo` `#GitHubActions` `#Python` `#Endurance` `#RunningCalculator` `#WorkoutPrescription` `#Automation` `#馬拉松訓練` `#跑步教練` `#運動科學`
+`#Garmin` `#GarminPersonalAPI` `#GarminConnect` `#Marathon` `#MarathonTraining` `#Running` `#VDOT` `#JackDaniels` `#ACWR` `#AerobicDecoupling` `#SportsScience` `#GoogleGemini` `#Gemini4Hydrogen` `#TelegramBot` `#OpenMeteo` `#GitHubActions` `#Python` `#Endurance` `#RunningCalculator` `#WorkoutPrescription` `#Automation` `#馬拉松訓練` `#跑步教練` `#運動科學`
 
 ---
 

@@ -268,6 +268,9 @@ class GarminPersonalApiClient:
             start += page_size
         return all_acts
 
+    def get_activity(self, activity_id):
+        return self._get_json(f"/activity-service/activity/{activity_id}") or {}
+
     def _get_fit_messages(self, activity_id):
         if activity_id in self._fit_cache:
             return self._fit_cache[activity_id]
@@ -329,10 +332,78 @@ class GarminPersonalApiClient:
     def get_hrv_data(self, target_date):
         data = self._get_json(f"/hrv-service/hrv/{target_date}")
         if not data:
+            try:
+                end_dt = datetime.date.fromisoformat(str(target_date)[:10])
+                start_dt = end_dt - datetime.timedelta(days=1)
+                daily = self._get_json(f"/hrv-service/hrv/daily/{start_dt.isoformat()}/{end_dt.isoformat()}")
+                summaries = daily.get("hrvSummaries") if isinstance(daily, dict) else None
+                if isinstance(summaries, list) and summaries:
+                    summaries_sorted = sorted(summaries, key=lambda x: str(x.get("calendarDate", "")))
+                    return {"hrvSummary": summaries_sorted[-1]}
+            except Exception:
+                pass
             return {}
         if "hrvSummary" in data:
             return data
         return {"hrvSummary": data}
+
+    def get_sleep_data(self, target_date):
+        """取得目標日（或前一夜）睡眠摘要，支援 dailySleepSummariesByDate 與 dailySleep 端點"""
+        try:
+            end_dt = datetime.date.fromisoformat(str(target_date)[:10])
+            start_dt = end_dt - datetime.timedelta(days=1)
+            summaries = self._get_json(
+                "/sleep-service/sleep/dailySleepSummariesByDate",
+                params={"startDate": start_dt.isoformat(), "endDate": end_dt.isoformat()},
+            )
+            if isinstance(summaries, list) and summaries:
+                valid = [
+                    s for s in summaries
+                    if isinstance(s, dict) and (s.get("sleepTimeSeconds") or s.get("deepSleepSeconds") or s.get("sleepScores"))
+                ]
+                if valid:
+                    valid.sort(key=lambda x: str(x.get("calendarDate", "")))
+                    return {"dailySleepDTO": valid[-1]}
+        except Exception:
+            pass
+
+        try:
+            single = self._get_json("/sleep-service/sleep/dailySleep", params={"calendarDate": target_date})
+            if isinstance(single, dict) and single:
+                return single if "dailySleepDTO" in single else {"dailySleepDTO": single}
+        except Exception:
+            pass
+        return {}
+
+    def get_hr_zone_profile(self, sport="RUNNING"):
+        """取得個人手錶心率區間設定（含 Z1~Z5 邊界、LTHR 與 MaxHR）"""
+        cfg = self._get_hr_zone_config(sport)
+        if not isinstance(cfg, dict):
+            return None
+        z1 = cfg.get("zone1Floor")
+        z2 = cfg.get("zone2Floor")
+        z3 = cfg.get("zone3Floor")
+        z4 = cfg.get("zone4Floor")
+        z5 = cfg.get("zone5Floor")
+        max_hr = cfg.get("maxHeartRateUsed")
+        if any(v is None for v in (z1, z2, z3, z4, z5)):
+            return None
+        zones = [
+            (1, int(z1), int(z2) - 1),
+            (2, int(z2), int(z3) - 1),
+            (3, int(z3), int(z4) - 1),
+            (4, int(z4), int(z5) - 1),
+            (5, int(z5), int(max_hr) if max_hr else None),
+        ]
+        return {
+            "sport": cfg.get("sport", sport),
+            "training_method": cfg.get("trainingMethod"),
+            "resting_hr": cfg.get("restingHeartRateUsed"),
+            "lthr": cfg.get("lactateThresholdHeartRateUsed"),
+            "max_hr": max_hr,
+            "zone2_max_hr": int(z3) - 1,
+            "zones": zones,
+        }
 
     def get_scheduled_workouts(self, year, month):
         # Personal API v1.0 不提供行事曆端點，回傳空架構維持介面相容
@@ -414,6 +485,32 @@ def fetch_extended_activities(client, count=35, days=28):
         return []
 
 
+def fetch_activity_detail(client, activity_id):
+    """取得單筆活動完整詳情（包含 summaryDTO 中的 GAP、NP、Stamina、流汗量等深層指標）"""
+    if not client or not hasattr(client, "get_activity"):
+        return {}
+    try:
+        detail = client.get_activity(activity_id)
+        return detail if isinstance(detail, dict) else {}
+    except Exception as e:
+        print(f"⚠️ 取得單筆活動詳情失敗: {e}")
+        return {}
+
+
+def fetch_hr_zone_profile(client, sport="RUNNING"):
+    """取得個人手錶心率區間與乳酸閾值設定（無支援時優雅回傳 None）"""
+    if not client or not hasattr(client, "get_hr_zone_profile"):
+        return None
+    try:
+        profile = client.get_hr_zone_profile(sport)
+        if isinstance(profile, dict) and profile.get("zones"):
+            return profile
+        return None
+    except Exception as e:
+        print(f"⚠️ 取得個人心率區間設定失敗: {e}")
+        return None
+
+
 def fetch_activity_splits(client, activity_id):
     """取得活動分圈數據"""
     try:
@@ -433,8 +530,21 @@ def fetch_activity_hr_zones(client, activity_id):
         return None
 
 
+def _extract_sleep_score(sleep_dto):
+    """從多種 Garmin sleepScores 結構萃取綜合睡眠分數"""
+    scores = sleep_dto.get("sleepScores")
+    if not isinstance(scores, dict):
+        return sleep_dto.get("sleepScore")
+    overall = scores.get("overall")
+    if isinstance(overall, dict) and overall.get("value") is not None:
+        return overall.get("value")
+    if overall is not None and not isinstance(overall, dict):
+        return overall
+    return scores.get("overallScore")
+
+
 def fetch_daily_recovery_metrics(client, target_date=None):
-    """嘗試取得今日/昨夜之生理恢復數據 (HRV、靜止心率、身體電量)
+    """嘗試取得今日/昨夜之生理恢復數據 (HRV、靜止心率、身體電量、壓力、睡眠)
     優雅降級：若無數據或 API 拋出異常，一律安全回傳 None，絕不影響主任務。
     """
     if not target_date:
@@ -444,6 +554,7 @@ def fetch_daily_recovery_metrics(client, target_date=None):
     try:
         summary = {}
         hrv_data = {}
+        sleep_data = {}
         try:
             summary = client.get_user_summary(target_date) or {}
         except Exception:
@@ -454,39 +565,92 @@ def fetch_daily_recovery_metrics(client, target_date=None):
         except Exception:
             pass
 
+        if hasattr(client, "get_sleep_data"):
+            try:
+                sleep_data = client.get_sleep_data(target_date) or {}
+            except Exception:
+                pass
+
         # 若今日數據尚早未完全同步，嘗試檢索昨日摘要作為備援
         if not summary.get("restingHeartRate"):
             try:
-                tw_today = get_local_now().date()
-                yest = (tw_today - datetime.timedelta(days=1)).isoformat()
+                base_date = datetime.date.fromisoformat(str(target_date)[:10])
+                yest = (base_date - datetime.timedelta(days=1)).isoformat()
                 yest_summary = client.get_user_summary(yest) or {}
-                if yest_summary.get("restingHeartRate"):
-                    summary["restingHeartRate"] = yest_summary.get("restingHeartRate")
-                if not summary.get("bodyBatteryMostRecentValue") and yest_summary.get("bodyBatteryMostRecentValue"):
-                    summary["bodyBatteryMostRecentValue"] = yest_summary.get("bodyBatteryMostRecentValue")
-                if not summary.get("bodyBatteryHighestValue") and yest_summary.get("bodyBatteryHighestValue"):
-                    summary["bodyBatteryHighestValue"] = yest_summary.get("bodyBatteryHighestValue")
+                for field in (
+                    "restingHeartRate",
+                    "lastSevenDaysAvgRestingHeartRate",
+                    "bodyBatteryMostRecentValue",
+                    "bodyBatteryHighestValue",
+                    "bodyBatteryAtWakeTime",
+                    "bodyBatteryDuringSleep",
+                    "bodyBatteryChargedValue",
+                    "bodyBatteryDrainedValue",
+                    "averageStressLevel",
+                    "restStressPercentage",
+                    "highStressPercentage",
+                    "sleepingSeconds",
+                ):
+                    if summary.get(field) is None and yest_summary.get(field) is not None:
+                        summary[field] = yest_summary.get(field)
             except Exception:
                 pass
 
         resting_hr = summary.get("restingHeartRate")
+        resting_hr_7d_avg = summary.get("lastSevenDaysAvgRestingHeartRate")
         body_batt = summary.get("bodyBatteryMostRecentValue") or summary.get("bodyBatteryHighestValue")
+        body_batt_wake = summary.get("bodyBatteryAtWakeTime")
+        body_batt_sleep = summary.get("bodyBatteryDuringSleep")
+        body_batt_charged = summary.get("bodyBatteryChargedValue")
+        body_batt_drained = summary.get("bodyBatteryDrainedValue")
+        stress_avg = summary.get("averageStressLevel")
+        stress_rest_pct = summary.get("restStressPercentage")
+        stress_high_pct = summary.get("highStressPercentage")
 
         hrv_summary = hrv_data.get("hrvSummary") or {}
         hrv_last_night = hrv_summary.get("lastNightAvg")
         hrv_weekly_avg = hrv_summary.get("weeklyAvg")
         hrv_status = hrv_summary.get("status")
+        hrv_5min_high = hrv_summary.get("lastNight5MinHigh")
+        hrv_baseline = hrv_summary.get("baseline") or {}
+        hrv_baseline_low = hrv_baseline.get("balancedLow")
+        hrv_baseline_high = hrv_baseline.get("balancedUpper")
+
+        sleep_dto = sleep_data.get("dailySleepDTO") if isinstance(sleep_data, dict) else {}
+        if not isinstance(sleep_dto, dict):
+            sleep_dto = {}
+        sleep_seconds = sleep_dto.get("sleepTimeSeconds") or summary.get("sleepingSeconds")
+        sleep_deep_seconds = sleep_dto.get("deepSleepSeconds")
+        sleep_rem_seconds = sleep_dto.get("remSleepSeconds")
+        sleep_light_seconds = sleep_dto.get("lightSleepSeconds")
+        sleep_score = _extract_sleep_score(sleep_dto) if sleep_dto else None
 
         # 若所有指標皆為空，代表手錶未同步或未配戴入睡，回傳 None
-        if not any([resting_hr, body_batt, hrv_last_night, hrv_weekly_avg]):
+        if not any([resting_hr, body_batt, body_batt_wake, hrv_last_night, hrv_weekly_avg, sleep_seconds]):
             return None
 
         return {
             "resting_hr": resting_hr,
+            "resting_hr_7d_avg": resting_hr_7d_avg,
             "body_battery": body_batt,
+            "body_battery_wake": body_batt_wake,
+            "body_battery_sleep": body_batt_sleep,
+            "body_battery_charged": body_batt_charged,
+            "body_battery_drained": body_batt_drained,
+            "stress_avg": stress_avg,
+            "stress_rest_pct": stress_rest_pct,
+            "stress_high_pct": stress_high_pct,
             "hrv_last_night": hrv_last_night,
             "hrv_weekly_avg": hrv_weekly_avg,
             "hrv_status": hrv_status,
+            "hrv_5min_high": hrv_5min_high,
+            "hrv_baseline_low": hrv_baseline_low,
+            "hrv_baseline_high": hrv_baseline_high,
+            "sleep_seconds": sleep_seconds,
+            "sleep_deep_seconds": sleep_deep_seconds,
+            "sleep_rem_seconds": sleep_rem_seconds,
+            "sleep_light_seconds": sleep_light_seconds,
+            "sleep_score": sleep_score,
         }
     except Exception:
         return None

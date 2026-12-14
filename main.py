@@ -36,7 +36,8 @@ from utils import (
     format_yesterday_races,
     format_recent_races,
     format_yesterday_race_context,
-    format_api_key_expiry_reminder
+    format_api_key_expiry_reminder,
+    format_hr_zone_profile
 )
 from weather_service import (
     get_open_meteo_weather,
@@ -48,8 +49,10 @@ from garmin_service import (
     get_garmin_client,
     fetch_recent_activities,
     fetch_extended_activities,
+    fetch_activity_detail,
     fetch_activity_splits,
     fetch_activity_hr_zones,
+    fetch_hr_zone_profile,
     fetch_daily_recovery_metrics,
     fetch_upcoming_races
 )
@@ -124,6 +127,14 @@ def run_main_task():
         vdot_str = format_vdot_paces(vdot_data)
         print(f"🎯 丹尼爾 VDOT 跑力計算: VDOT {vdot_data['vdot']} | E: {vdot_data['e_pace_fast']}~{vdot_data['e_pace_slow']} | M: {vdot_data['m_pace']} | T: {vdot_data['t_pace']}")
 
+        hr_zone_profile = fetch_hr_zone_profile(client_garmin, sport="RUNNING")
+        hr_zone_profile_str = format_hr_zone_profile(hr_zone_profile)
+        effective_z2_max = (
+            hr_zone_profile.get("zone2_max_hr")
+            if isinstance(hr_zone_profile, dict) and hr_zone_profile.get("zone2_max_hr")
+            else ZONE2_MAX_HR
+        )
+
         recovery_metrics = fetch_daily_recovery_metrics(client_garmin)
         recovery_str = format_recovery_metrics(recovery_metrics)
         if recovery_str:
@@ -182,12 +193,16 @@ def run_main_task():
             rest_title_tpl = f"🌿 【{RUNNER_NAME} 昨日休整與今日恢復日報 - {{model}}】"
             report.append(rest_title_tpl.format(model=best_model))
             report.append(f"📅 報告日期：{today_label} | 分析標的：昨日 {yesterday_label}")
-            report.append(f"背景：{RUNNER_BIRTH_YEAR}年生 | PB {RUNNER_PB} | Zone 2: {ZONE2_MAX_HR}bpm")
+            report.append(f"背景：{RUNNER_BIRTH_YEAR}年生 | PB {RUNNER_PB} | Zone 2: {effective_z2_max}bpm")
             report.append(f"狀態：昨日 {yesterday_label} 無運動紀錄（前次訓練於 {time_ago_str}）")
             report.append("=" * 30)
 
             if vdot_str:
                 report.append(vdot_str)
+                report.append("-" * 30)
+
+            if hr_zone_profile_str:
+                report.append(hr_zone_profile_str)
                 report.append("-" * 30)
 
             if yesterday_races_str:
@@ -227,7 +242,12 @@ def run_main_task():
             
             full_text = "\n".join(report)
             print("🤖 正在諮詢 Gemini AI 休整與超補償建議...")
-            ai_advice, used_model = generate_rest_day_advice(ai_client, candidate_models, full_text)
+            if hr_zone_profile and hr_zone_profile.get("zone2_max_hr"):
+                ai_advice, used_model = generate_rest_day_advice(
+                    ai_client, candidate_models, full_text, zone2_max_hr=effective_z2_max
+                )
+            else:
+                ai_advice, used_model = generate_rest_day_advice(ai_client, candidate_models, full_text)
             
             if used_model != best_model:
                 full_text = full_text.replace(rest_title_tpl.format(model=best_model), rest_title_tpl.format(model=used_model))
@@ -254,15 +274,32 @@ def run_main_task():
             return
 
         # 4. 組裝報表抬頭 (昨日活動分析 + 今日訓練計畫模式)
+        # 補齊昨日主要活動的完整 summaryDTO（含 GAP、NP、Stamina、流汗量等）
+        act_detail = fetch_activity_detail(client_garmin, primary_act["activityId"])
+        if isinstance(act_detail, dict) and act_detail:
+            merged_summary = dict(primary_act.get("summaryDTO") or {})
+            if isinstance(act_detail.get("summaryDTO"), dict):
+                merged_summary.update(act_detail["summaryDTO"])
+            if merged_summary:
+                primary_act = dict(primary_act)
+                primary_act["summaryDTO"] = merged_summary
+            if act_detail.get("eventTypeDTO") and not primary_act.get("eventTypeDTO"):
+                primary_act = dict(primary_act)
+                primary_act["eventTypeDTO"] = act_detail["eventTypeDTO"]
+
         report = []
         active_title_tpl = f"📊 【{RUNNER_NAME} 每日訓練分析報表 - {{model}}】"
         report.append(active_title_tpl.format(model=best_model))
         report.append(f"📅 報告日期：{today_label} | 分析標的：昨日 {yesterday_label}")
-        report.append(f"背景：{RUNNER_BIRTH_YEAR}年生 | PB {RUNNER_PB} | Zone 2: {ZONE2_MAX_HR}bpm")
+        report.append(f"背景：{RUNNER_BIRTH_YEAR}年生 | PB {RUNNER_PB} | Zone 2: {effective_z2_max}bpm")
         report.append("=" * 30)
 
         if vdot_str:
             report.append(vdot_str)
+            report.append("-" * 30)
+
+        if hr_zone_profile_str:
+            report.append(hr_zone_profile_str)
             report.append("-" * 30)
 
         if recent_races_str:
@@ -309,14 +346,21 @@ def run_main_task():
         entry += f"\n📅 日期: {latest_act.get('startTimeLocal')}"
         entry += f"\n類型: {latest_act.get('activityType', {}).get('typeKey')} | 距離: {latest_act.get('distance', 0)/1000:.2f}km | 卡路里: {int(latest_act.get('calories', 0))} kcal"
         entry += f"\n時間: 移動 {latest_act.get('movingDuration',0)/60:.1f}m / 總計 {latest_act.get('duration',0)/60:.1f}m"
-        entry += f"\n配速: 平均 {format_pace(latest_act.get('averageSpeed',0))} | 最佳 {format_pace(latest_act.get('maxSpeed',0))}"
+        pace_line = f"\n配速: 平均 {format_pace(latest_act.get('averageSpeed',0))} | 最佳 {format_pace(latest_act.get('maxSpeed',0))}"
+        gap_speed = s_dto.get('avgGradeAdjustedSpeed') or latest_act.get('avgGradeAdjustedSpeed')
+        if gap_speed:
+            pace_line += f" | 等效平地(GAP) {format_pace(gap_speed)}"
+        entry += pace_line
         entry += f"\n心率: 平均 {latest_act.get('averageHR',0)} | 最大 {latest_act.get('maxHR',0)} bpm"
         
-        # 跑步功率 (Power)
-        avg_p = s_dto.get('avgPower') or latest_act.get('avgPower')
+        # 跑步功率 (Power / NP)
+        avg_p = s_dto.get('avgPower') or s_dto.get('averagePower') or latest_act.get('avgPower')
         max_p = s_dto.get('maxPower') or latest_act.get('maxPower')
+        norm_p = s_dto.get('normalizedPower') or latest_act.get('normPower')
         if avg_p:
             p_str = f"\n功率: 平均 {int(avg_p)}W"
+            if norm_p:
+                p_str += f" | NP {int(norm_p)}W"
             if max_p:
                 p_str += f" | 最大 {int(max_p)}W"
             entry += p_str
@@ -364,11 +408,33 @@ def run_main_task():
         te_str = f"\nTE: 有氧 {te_aerobic:.1f} / 無氧 {te_anaerobic:.1f}"
         if te_label:
             te_str += f" | 主效益: {te_label}"
+        te_msg = s_dto.get('aerobicTrainingEffectMessage') or latest_act.get('aerobicTrainingEffectMessage')
+        if te_msg:
+            te_str += f" ({te_msg})"
         if act_load:
             te_str += f" | 負荷: {int(act_load)}"
         if vo2_val:
             te_str += f" | VO2Max: {int(vo2_val)}"
         entry += te_str
+
+        # 體力與生理耗損 (Stamina / Body Battery / 流汗失水)
+        loss_parts = []
+        begin_stam = s_dto.get('beginPotentialStamina')
+        end_stam = s_dto.get('endPotentialStamina')
+        min_stam = s_dto.get('minAvailableStamina')
+        if begin_stam is not None and end_stam is not None:
+            stam_str = f"體力 {int(begin_stam)}%→{int(end_stam)}%"
+            if min_stam is not None:
+                stam_str += f" (最低 {int(min_stam)}%)"
+            loss_parts.append(stam_str)
+        diff_bb = s_dto.get('differenceBodyBattery')
+        if diff_bb is not None:
+            loss_parts.append(f"電量 {int(diff_bb):+d}%")
+        water_ml = s_dto.get('waterEstimated') or latest_act.get('waterEstimated')
+        if water_ml:
+            loss_parts.append(f"流汗失水 {int(water_ml)}mL")
+        if loss_parts:
+            entry += f"\n耗損: {' | '.join(loss_parts)}"
 
         # 心率區間分佈 (HR in Zones)
         hr_zones = fetch_activity_hr_zones(client_garmin, a_id)
@@ -431,7 +497,12 @@ def run_main_task():
 
         # 6. 諮詢 AI 教練
         print("🤖 正在諮詢 Gemini AI 教練...")
-        ai_advice, used_model = generate_coach_advice(ai_client, candidate_models, full_text)
+        if hr_zone_profile and hr_zone_profile.get("zone2_max_hr"):
+            ai_advice, used_model = generate_coach_advice(
+                ai_client, candidate_models, full_text, zone2_max_hr=effective_z2_max
+            )
+        else:
+            ai_advice, used_model = generate_coach_advice(ai_client, candidate_models, full_text)
         
         # 若實際使用模型發生降級，同步更新報表抬頭
         if used_model != best_model:

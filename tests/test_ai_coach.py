@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import datetime
 import importlib
 import io
@@ -605,6 +606,88 @@ class TestGarminService(unittest.TestCase):
         )
         self.assertIn("已過 2 天", msg_past)
 
+    def test_personal_api_hrv_daily_fallback_sleep_and_hr_zone_profile(self):
+        mock_session = MagicMock()
+        mock_session.headers = {"Authorization": "Bearer tok"}
+
+        summary_resp = MagicMock()
+        summary_resp.status_code = 200
+        summary_resp.json.return_value = {
+            "restingHeartRate": 54,
+            "lastSevenDaysAvgRestingHeartRate": 52,
+            "bodyBatteryMostRecentValue": 45,
+            "bodyBatteryAtWakeTime": 78,
+            "bodyBatteryDuringSleep": 42,
+            "averageStressLevel": 31,
+            "restStressPercentage": 55.0,
+            "highStressPercentage": 5.0,
+        }
+
+        hrv_204 = MagicMock()
+        hrv_204.status_code = 204
+        hrv_daily = MagicMock()
+        hrv_daily.status_code = 200
+        hrv_daily.json.return_value = {
+            "hrvSummaries": [{
+                "calendarDate": "2026-12-13",
+                "weeklyAvg": 49,
+                "lastNightAvg": 54,
+                "lastNight5MinHigh": 78,
+                "status": "BALANCED",
+                "baseline": {"balancedLow": 45, "balancedUpper": 65},
+            }]
+        }
+
+        sleep_resp = MagicMock()
+        sleep_resp.status_code = 200
+        sleep_resp.json.return_value = [{
+            "calendarDate": "2026-12-14",
+            "sleepTimeSeconds": 26100,  # 7h 15m
+            "deepSleepSeconds": 5520,   # 1h 32m
+            "remSleepSeconds": 6300,    # 1h 45m
+            "sleepScores": {"overall": {"value": 84}},
+        }]
+
+        zones_resp = MagicMock()
+        zones_resp.status_code = 200
+        zones_resp.json.return_value = [{
+            "sport": "DEFAULT",
+            "trainingMethod": "HR_RESERVE",
+            "restingHeartRateUsed": 52,
+            "lactateThresholdHeartRateUsed": 162,
+            "maxHeartRateUsed": 180,
+            "zone1Floor": 93,
+            "zone2Floor": 108,
+            "zone3Floor": 126,
+            "zone4Floor": 147,
+            "zone5Floor": 162,
+        }]
+
+        mock_session.request.side_effect = [summary_resp, hrv_204, hrv_daily, sleep_resp, zones_resp]
+        client = garmin_service.GarminPersonalApiClient("pk", session=mock_session)
+
+        recovery = garmin_service.fetch_daily_recovery_metrics(client, target_date="2026-12-14")
+        self.assertIsNotNone(recovery)
+        self.assertEqual(recovery["resting_hr_7d_avg"], 52)
+        self.assertEqual(recovery["body_battery_wake"], 78)
+        self.assertEqual(recovery["sleep_score"], 84)
+        self.assertEqual(recovery["hrv_baseline_low"], 45)
+
+        rec_str = utils.format_recovery_metrics(recovery)
+        self.assertIn("7日均值 52 bpm", rec_str)
+        self.assertIn("起床 78%", rec_str)
+        self.assertIn("睡眠充電 +42", rec_str)
+        self.assertIn("壓力均值: 31", rec_str)
+        self.assertIn("個人基準 45~65 ms", rec_str)
+        self.assertIn("昨夜睡眠: 7h 15m (分數 84 | 深睡 1h 32m | REM 1h 45m)", rec_str)
+
+        zone_profile = garmin_service.fetch_hr_zone_profile(client, sport="RUNNING")
+        self.assertEqual(zone_profile["zone2_max_hr"], 125)
+        self.assertEqual(zone_profile["lthr"], 162)
+        zone_str = utils.format_hr_zone_profile(zone_profile)
+        self.assertIn("LTHR 162 | Max 180 bpm", zone_str)
+        self.assertIn("Z2: 108~125", zone_str)
+
 
 class TestWeatherService(unittest.TestCase):
     def test_get_open_meteo_weather_no_false_fallback_on_missing_timestamp(self):
@@ -1131,6 +1214,89 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("Garmin API Key 到期提醒", sent_texts[0])
         self.assertIn("2027-12-14", sent_texts[0])
         self.assertIn("剩餘 24 天", sent_texts[0])
+
+    def test_run_main_task_includes_gap_np_stamina_water_and_hr_zone_profile(self):
+        fake_now = datetime.datetime(2026, 12, 14, 4, 0, 0)
+        activities = [
+            {
+                "activityId": 25378664540,
+                "startTimeLocal": "2026-12-13 05:14:42",
+                "activityType": {"typeKey": "running"},
+                "distance": 42366.69,
+                "duration": 18285.0,
+                "movingDuration": 16612.0,
+                "averageSpeed": 2.317,
+                "maxSpeed": 3.275,
+                "averageHR": 143,
+                "maxHR": 168,
+                "avgPower": 216,
+                "maxPower": 373,
+                "calories": 3129,
+            }
+        ]
+        detail = {
+            "summaryDTO": {
+                "avgGradeAdjustedSpeed": 2.5,
+                "normalizedPower": 241,
+                "beginPotentialStamina": 98,
+                "endPotentialStamina": 12,
+                "minAvailableStamina": 10,
+                "differenceBodyBattery": -28,
+                "waterEstimated": 4286,
+                "aerobicTrainingEffectMessage": "OVERREACHING_14",
+            }
+        }
+        zone_profile = {
+            "sport": "DEFAULT",
+            "training_method": "HR_RESERVE",
+            "lthr": 162,
+            "max_hr": 180,
+            "zone2_max_hr": 125,
+            "zones": [(1, 93, 107), (2, 108, 125), (3, 126, 146), (4, 147, 161), (5, 162, 180)],
+        }
+        sent_texts = []
+        captured_z2 = []
+
+        def fake_coach(client, models, report_text, zone2_max_hr=None):
+            captured_z2.append(zone2_max_hr)
+            return ("完整馬拉松深度分析", "models/gemini-4-hydrogen")
+
+        with tempfile.TemporaryDirectory() as tmpdir, contextlib.ExitStack() as stack:
+            for ctx in (
+                patch.object(main, "LOCAL_SAVE_DIR", tmpdir),
+                patch.object(main, "GARMIN_PERSONAL_API_KEY", None),
+                patch.object(main, "get_local_now", return_value=fake_now),
+                patch.object(utils, "get_local_now", return_value=fake_now),
+                patch.object(main, "get_genai_client", return_value=MagicMock()),
+                patch.object(main, "detect_candidate_models", return_value=["models/gemini-4-hydrogen"]),
+                patch.object(main, "get_garmin_client", return_value=MagicMock()),
+                patch.object(main, "fetch_recent_activities", return_value=activities),
+                patch.object(main, "fetch_extended_activities", return_value=activities),
+                patch.object(main, "fetch_activity_detail", return_value=detail),
+                patch.object(main, "fetch_hr_zone_profile", return_value=zone_profile),
+                patch.object(main, "fetch_daily_recovery_metrics", return_value=None),
+                patch.object(main, "fetch_upcoming_races", return_value=[]),
+                patch.object(main, "get_today_weather_forecast", return_value=None),
+                patch.object(main, "fetch_activity_hr_zones", return_value=None),
+                patch.object(main, "get_open_meteo_weather", return_value=None),
+                patch.object(main, "fetch_activity_splits", return_value=[]),
+                patch.object(main, "generate_coach_advice", side_effect=fake_coach),
+                patch.object(main, "send_telegram", side_effect=sent_texts.append),
+                patch.object(main, "send_telegram_photo"),
+                patch.object(main.time, "sleep"),
+            ):
+                stack.enter_context(ctx)
+            main.run_main_task()
+
+        self.assertEqual(captured_z2, [125])
+        msg = sent_texts[0]
+        self.assertIn("手錶跑步心率區間 (HR_RESERVE | LTHR 162 | Max 180 bpm)", msg)
+        self.assertIn("等效平地(GAP) 6:40", msg)
+        self.assertIn("NP 241W", msg)
+        self.assertIn("體力 98%→12% (最低 10%)", msg)
+        self.assertIn("電量 -28%", msg)
+        self.assertIn("流汗失水 4286mL", msg)
+        self.assertIn("OVERREACHING_14", msg)
 
 
 if __name__ == "__main__":

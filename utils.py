@@ -366,25 +366,86 @@ def calculate_acwr(activities, reference_now=None):
         "status_zone": status_zone
     }
 
+def _format_sleep_duration(seconds):
+    """將睡眠秒數格式化為 Xh Ym"""
+    if not seconds or seconds <= 0:
+        return None
+    total_mins = int(round(seconds / 60.0))
+    hrs = total_mins // 60
+    mins = total_mins % 60
+    return f"{hrs}h {mins:02d}m" if hrs > 0 else f"{mins}m"
+
+
+def format_hr_zone_profile(zone_profile):
+    """格式化手錶跑步心率區間 (Z1~Z5) 與乳酸閾值 LTHR"""
+    if not zone_profile or not zone_profile.get("zones"):
+        return ""
+    meta_parts = []
+    if zone_profile.get("training_method"):
+        meta_parts.append(str(zone_profile["training_method"]))
+    if zone_profile.get("lthr"):
+        meta_parts.append(f"LTHR {int(zone_profile['lthr'])}")
+    if zone_profile.get("max_hr"):
+        meta_parts.append(f"Max {int(zone_profile['max_hr'])} bpm")
+    header_suffix = f" ({' | '.join(meta_parts)})" if meta_parts else ""
+
+    zone_parts = []
+    for z_num, low, high in zone_profile["zones"]:
+        if high is not None:
+            zone_parts.append(f"Z{z_num}: {low}~{high}")
+        else:
+            zone_parts.append(f"Z{z_num}: {low}+")
+    return f"💓 【手錶跑步心率區間{header_suffix}】\n  - {' | '.join(zone_parts)} bpm"
+
+
 def format_recovery_metrics(recovery):
-    """將生理恢復數據 (HRV/RHR/電量) 格式化為簡明文字"""
+    """將生理恢復數據 (HRV/RHR/電量/壓力/睡眠) 格式化為簡明文字"""
     if not recovery:
         return ""
     lines = ["🩺 【今日自律神經與生理恢復狀態】"]
     parts_1 = []
     if recovery.get("resting_hr"):
-        parts_1.append(f"靜止心率: {recovery['resting_hr']} bpm")
-    if recovery.get("body_battery"):
-        parts_1.append(f"身體電量: {recovery['body_battery']}%")
+        rhr_str = f"靜止心率: {recovery['resting_hr']} bpm"
+        if recovery.get("resting_hr_7d_avg"):
+            rhr_str += f" (7日均值 {recovery['resting_hr_7d_avg']} bpm)"
+        parts_1.append(rhr_str)
+
+    bb_parts = []
+    if recovery.get("body_battery_wake") is not None:
+        bb_parts.append(f"起床 {recovery['body_battery_wake']}%")
+    if recovery.get("body_battery_sleep") is not None:
+        bb_parts.append(f"睡眠充電 +{recovery['body_battery_sleep']}")
+    elif recovery.get("body_battery_charged") is not None:
+        bb_parts.append(f"充電 +{recovery['body_battery_charged']}")
+    if recovery.get("body_battery") is not None:
+        bb_parts.append(f"目前 {recovery['body_battery']}%" if bb_parts else f"{recovery['body_battery']}%")
+    if bb_parts:
+        parts_1.append(f"身體電量: {' / '.join(bb_parts)}")
+
+    if recovery.get("stress_avg") is not None:
+        st_str = f"壓力均值: {int(recovery['stress_avg'])}"
+        st_sub = []
+        if recovery.get("stress_rest_pct") is not None:
+            st_sub.append(f"休息 {recovery['stress_rest_pct']:.0f}%")
+        if recovery.get("stress_high_pct") is not None:
+            st_sub.append(f"高壓 {recovery['stress_high_pct']:.0f}%")
+        if st_sub:
+            st_str += f" ({' | '.join(st_sub)})"
+        parts_1.append(st_str)
+
     if parts_1:
         lines.append(f"  - {' | '.join(parts_1)}")
-        
+
     parts_2 = []
     if recovery.get("hrv_last_night"):
         hrv_str = f"夜間 HRV: {recovery['hrv_last_night']} ms"
         extra = []
         if recovery.get("hrv_weekly_avg"):
             extra.append(f"7日均值 {recovery['hrv_weekly_avg']} ms")
+        if recovery.get("hrv_baseline_low") and recovery.get("hrv_baseline_high"):
+            extra.append(f"個人基準 {recovery['hrv_baseline_low']}~{recovery['hrv_baseline_high']} ms")
+        if recovery.get("hrv_5min_high"):
+            extra.append(f"最高5m {recovery['hrv_5min_high']} ms")
         if recovery.get("hrv_status"):
             st_map = {"BALANCED": "均衡", "UNBALANCED": "失衡", "LOW": "偏低", "POOR": "不佳"}
             st_zh = st_map.get(recovery["hrv_status"], recovery["hrv_status"])
@@ -392,10 +453,26 @@ def format_recovery_metrics(recovery):
         if extra:
             hrv_str += f" ({' | '.join(extra)})"
         parts_2.append(hrv_str)
-        
+
     if parts_2:
         lines.append(f"  - {' | '.join(parts_2)}")
-        
+
+    sleep_total = _format_sleep_duration(recovery.get("sleep_seconds"))
+    if sleep_total or recovery.get("sleep_score") is not None:
+        sleep_sub = []
+        if recovery.get("sleep_score") is not None:
+            sleep_sub.append(f"分數 {int(recovery['sleep_score'])}")
+        deep_str = _format_sleep_duration(recovery.get("sleep_deep_seconds"))
+        if deep_str:
+            sleep_sub.append(f"深睡 {deep_str}")
+        rem_str = _format_sleep_duration(recovery.get("sleep_rem_seconds"))
+        if rem_str:
+            sleep_sub.append(f"REM {rem_str}")
+        sleep_main = f"昨夜睡眠: {sleep_total}" if sleep_total else "昨夜睡眠"
+        if sleep_sub:
+            sleep_main += f" ({' | '.join(sleep_sub)})"
+        lines.append(f"  - {sleep_main}")
+
     return "\n".join(lines) if len(lines) > 1 else ""
 
 # --- 丹尼爾博士 VDOT 跑力與靶心配速系統 (Jack Daniels' Running Formula) ---
