@@ -96,9 +96,9 @@
   <aside aria-label="Announcement" class="bg-slate-900/90 border-b border-slate-800 py-2 px-4 text-xs text-center text-slate-400">
     <div class="max-w-7xl mx-auto flex items-center justify-center gap-2 flex-wrap">
       <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-sky-300 border border-slate-700">
-        v3.0 Personal API
+        v3.1 Action-First
       </span>
-      <span>Major Upgrade: <b>Garmin Personal API Key + .FIT Parsing</b>, <b>GAP / NP / Stamina / Sleep</b> &amp; <b>Gemini 4 Hydrogen</b></span>
+      <span>Major Upgrade: <b>Telegram / AI Dual-Track Decoupling</b>, <b>5km Ultra Aggregation</b>, <b>Form Fatigue &amp; Climb EP/EPH</b> &amp; <b>Action-First 3-Section Advice</b></span>
       <a href="#features" class="text-sky-400 hover:text-sky-300 ml-1 font-medium underline">Learn More &rarr;</a>
     </div>
   </aside>
@@ -295,28 +295,29 @@
                     <span class="text-[10px] text-slate-400 font-normal">Message 1/2</span>
                   </div>
                   <div class="text-slate-300 space-y-1.5 text-[11px] sm:text-xs leading-relaxed">
-                    <div>👤 Runner Profile: PB 3:45 | Born 1985 (Age 41)</div>
+                    <div>Profile: 1985 | PB 3:45 | Z2 ≤125bpm | VO2Max 51.0 (+0.2) | Fitness Age 40.1</div>
                     <div class="text-amber-300/90 font-medium">🎯 [VDOT 42.8 Target Paces] E 5:32~6:08 | M 5:12 | T 4:50 | I 4:26 | R 4:06</div>
-                    <div class="text-cyan-300/90">💓 [Watch Running HR Zones (HR_RESERVE | LTHR 162 | Max 180 bpm)] Z2: 108~125 bpm</div>
                     <div class="text-sky-300/90">🏆 [Upcoming Races (Next 90 Days Countdown)]</div>
                     <div class="pl-2 text-slate-300">🚩 2027-01-10 (27 Days to go (~3 Weeks)) Kaohsiung Fubon Marathon | 42.2km</div>
-                    <div class="pt-1 text-slate-400">🩺 [Autonomic &amp; Sleep Recovery]: RHR 50bpm (7d avg 51) | Wake Battery 86% (+48 sleep) | Stress 28 | HRV 58ms (Baseline 45~65 | Balanced) | Sleep 7h 15m (Score 84 | Deep 1h 32m | REM 1h 45m)</div>
+                    <div class="pt-1 text-slate-400">🩺 [Readiness (Recovery &amp; Sleep)]: RHR 50 (7d 51) | Battery Wake 86% / Now 78% | Stress 28 | HRV 58ms (Baseline 45~65 | Balanced | +2d Streak) | Sleep 7h 15m (Score 84 | Deep 1h 32m + REM 1h 45m)</div>
                     <div class="text-emerald-300/90 font-medium">📈 [ACWR Workload Ratio]: 1.14 (Sweet Spot - Optimal Adaptation Zone)<br/><span class="text-slate-400 font-normal">• Mileage: 7d 42.60 km (4 runs) | 28d Weekly Avg 38.50 km</span></div>
                     <div class="border-t border-slate-700/60 pt-2 text-slate-300">
-                      🏃 [Yesterday's Activity Telemetry]: 2026-12-13 Sunday Long Aerobic Run<br/>
-                      • Distance: 10.02 km | Total Time: 58:32 | Avg Pace: 5:50 /km | GAP: 5:44 /km<br/>
-                      • Avg HR: 134 bpm (Zone 2: 86%) | Power: Avg 242 W | NP 248 W<br/>
-                      • Cadence: 178 spm | Stride: 0.96 m | Vert Osc: 7.8 cm | GCT: 228 ms<br/>
-                      • 🔋 Drain: Stamina 98%→76% (Min 74%) | Body Battery -18% | Sweat Loss 920mL<br/>
-                      • 💓 Decoupling: +1.4% (5:52 → 5:48, Negative Split -4s/km)<br/>
+                      🏃 [Yesterday's Activity Telemetry]: 2026-12-13 Sunday Hilly Long Run<br/>
+                      • Distance: 21.20 km | Moving 1h52m / Total 1h55m (Pause 3.0m) | GAP: 5:14 /km<br/>
+                      • Avg HR: 134 bpm (Zone 2: 86%) | Power: Avg 242 W | NP 248 W | Benefit: Aerobic Base<br/>
+                      • Dynamics: Cadence 178 spm | Stride 0.96 m | Vert Osc 7.8 cm | GCT 228 ms<br/>
+                      • ⛰️ Climb Efficiency: EP 24.4 | EPH 12.7 (Moving 13.1) | Elev: +320m / -315m (48~215m)<br/>
+                      • 🔋 Drain: Stamina 98%→72% (Min 70%) | Battery -18% | Sweat Loss 1320mL<br/>
+                      • 💓 Decoupling: +1.4% (5:22 → 5:18, Negative Split -4s/km)<br/>
+                      • 🦵 Half-to-Half Form Fatigue: GCT 226→231ms (+5ms) | Cadence 178→176spm (-2)<br/>
                       • 🌤️ Weather: 24.2°C | Humidity 72% | Feels Like 25.5°C
                     </div>
                     <div class="bg-[#101722] p-2.5 rounded-lg border border-slate-800 text-[10px] sm:text-[11px] leading-relaxed text-slate-400 font-mono">
-                      [Lap Splits (Dist | Pace | HR | Elev | Cadence | Time)]<br/>
-                      &nbsp;&nbsp;- L01: 1.00km | 6:02 | 126bpm | 0m | 174spm | 6:02<br/>
-                      &nbsp;&nbsp;- L02: 1.00km | 5:54 | 131bpm | 1m | 176spm | 5:54<br/>
-                      &nbsp;&nbsp;- L03: 1.00km | 5:50 | 133bpm | 0m | 178spm | 5:50<br/>
-                      &nbsp;&nbsp;... (10 laps structured breakdown)
+                      [5km Segment Summary (22 laps aggregated)]<br/>
+                      &nbsp;&nbsp;- 0.0~5.0km: 5.00km | 5:26 | 127bpm | +28m | 176spm | 27:10<br/>
+                      &nbsp;&nbsp;- 5.0~10.0km: 5.00km | 5:20 | 132bpm | +95m | 178spm | 26:40<br/>
+                      &nbsp;&nbsp;- 10.0~15.0km: 5.00km | 5:18 | 136bpm | +120m | 178spm | 26:30<br/>
+                      &nbsp;&nbsp;... (Auto-aggregates &gt;20 marathon/100K laps every 5km)
                     </div>
                   </div>
                 </div>
@@ -358,16 +359,16 @@
                     <span class="text-[10px] text-slate-400 font-normal">Message 2/2</span>
                   </div>
                   <div class="text-slate-300 space-y-2 text-[11px] sm:text-xs leading-relaxed font-sans">
-                    <p><b>1. Workout Execution Evaluation:</b> Identified as "Zone 2 Aerobic Base Run". Time in Z2 reached 86%, cadence steady at 178 spm, even pacing throughout. Outstanding execution quality.</p>
-                    <p><b>2. Aerobic Decoupling Diagnosis:</b> Today's decoupling rate is <b>3.2%</b> (Well-Trained zone). No significant cardiac drift observed, demonstrating a solid aerobic base with effective thermoregulation at 24°C.</p>
-                    <p><b>3. Periodization Analysis:</b> 32 days out from EVA Air Half Marathon (Specialized Prep Phase 2). Current ACWR 1.14 is in the optimal adaptation window with no signs of overtraining.</p>
                     <div class="bg-[#131d2a] p-2.5 rounded-lg border border-sky-800/30 text-sky-200">
-                      <b>🎯 [Today's Specific Workout Menu (Weekday Flexible Execution)]</b><br/>
-                      • Core Workout: E-Pace Active Recovery Run 6.0 km (Target Pace <b>5:32 ~ 6:08 /km</b> | HR Cap ≤ 140 bpm)<br/>
-                      <span class="text-slate-400 text-[10px]">(💡 Execute only one session today based on your daily schedule. Avoid two-a-days!)</span><br/>
-                      • 🌅 <b>Morning Runners:</b> 10 min dynamic warmup, deliberately slow down for the first km, refuel with protein breakfast post-run.<br/>
-                      • 🌙 <b>Evening Runners:</b> Light carb snack at 16:30, adjust pace using RPE/HR to manage workday stress, full cooldown stretch post-run.
+                      <b>1. 🎯 [Today's Training Decision &amp; Menu (Weekday)]</b><br/>
+                      • One-line Decision: Readiness is optimal; proceed with an easy recovery run ahead of midweek quality.<br/>
+                      • Core Workout: Easy Recovery Run 6.0 km (Target Pace <b>5:32 ~ 6:08 /km</b> | Watch Z2 Cap ≤ 125 bpm)<br/>
+                      <span class="text-slate-400 text-[10px]">(💡 Execute only one session today. Avoid two-a-days!)</span><br/>
+                      <span class="pl-2 block">◦ 🌅 <b>Morning:</b> 10 min dynamic warmup, ease into first km, refuel with electrolytes &amp; protein.</span>
+                      <span class="pl-2 block">◦ 🌙 <b>Evening:</b> Light carb snack at 16:30, use HR/RPE to pace workday fatigue, cool down thoroughly.</span>
                     </div>
+                    <p><b>2. 🔍 [Key Training Diagnostics]:</b> Held ~13 EPH through the +120m climb block with just +1.4% decoupling—well ahead of your 28d climbing baseline. +5ms GCT shift reflects healthy fatigue with zero unilateral compensation.</p>
+                    <p><b>3. 💧 [Recovery &amp; Fueling Prescription]:</b> Target 2,400mL hydration + 500mg electrolytes to offset yesterday's sweat deficit, and distribute 1.5g/kg protein evenly across meals.</p>
                   </div>
                 </div>
 
@@ -403,13 +404,13 @@
                     <span class="text-[10px] text-slate-400 font-normal">Message 2/2</span>
                   </div>
                   <div class="text-slate-300 space-y-2 text-[11px] sm:text-xs leading-relaxed font-sans">
-                    <p><b>1. Load & Fatigue Diagnosis:</b> Accumulated 42.5 km in 7 days, HRV rebounded to 62ms, cardiovascular fatigue fully dissipated. Perfect timing for supercompensation.</p>
-                    <p><b>2. Active Recovery Prescription:</b> 15 min foam rolling (calves and quads) + 20 min core isometric holds. No strenuous cardio needed.</p>
-                    <p><b>3. Nutrition Focus:</b> 35ml water per kg body weight, high-quality protein (soy milk, chicken, eggs) to repair muscle fibers.</p>
                     <div class="bg-[#131d2a] p-2.5 rounded-lg border border-emerald-800/30 text-emerald-200">
-                      <b>🎯 [Today's Rest Guidance & Next Workout Preview (Rest Day)]</b><br/>
-                      • Next Workout: 8km Progressive Run (E-Pace warming up to M-Pace in final 2km).
+                      <b>1. 🎯 [Today's Restart / Recovery Decision]</b><br/>
+                      • One-line Decision: HRV rebounded with solid deep sleep—cleared to resume an 8km progressive run.<br/>
+                      • Menu: First 5km at E-Pace (6:00/km) &rarr; Final 3km at M-Pace (5:20/km), capped below Watch Z3.
                     </div>
+                    <p><b>2. 🔍 [Load &amp; Supercompensation]:</b> 42.5 km over 7 days puts ACWR at 0.98 (Sweet Spot), while HRV rebounded to 62ms—cardiovascular fatigue has cleared cleanly.</p>
+                    <p><b>3. 💧 [Mobility &amp; Nutrition]:</b> Foam roll calves and quads 2 min each pre-run; aim for 35mL/kg hydration plus lean protein to support muscle repair.</p>
                   </div>
                 </div>
               </div>
@@ -491,9 +492,9 @@
           <div class="w-10 h-10 rounded-lg bg-slate-800 text-sky-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
             <i class="fa-solid fa-brain"></i>
           </div>
-          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Gemini Cross-Gen Failover</h3>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Action-First Dual-Track &amp; Failover</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            Dynamically scans cross-generation Flash / Hydrogen models with automatic failover on 503/429 errors and plain-text cleanup for crisp Telegram formatting.
+            Decouples a distraction-free mobile Telegram summary (with 5km ultra collapsing) from a complete AI telemetry context, returning Action-First guidance (🎯 &rarr; 🔍 &rarr; 💧) with cross-gen failover.
           </p>
         </div>
 
@@ -513,9 +514,9 @@
           <div class="w-10 h-10 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
             <i class="fa-solid fa-gauge-high"></i>
           </div>
-          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Running Dynamics &amp; Stamina Drain</h3>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">Form Fatigue &amp; Climb EP / EPH</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            Official Personal API + <code class="text-sky-300">.FIT</code> decoding unlocks Grade Adjusted Pace (GAP), Normalized Power (NP), Real-Time Stamina, Sweat Loss, Cadence, Stride, Vertical Oscillation, and GCT.
+            Extracts GAP, NP, Stamina, Sweat Loss, and half-to-half <b>GCT / stance balance / cadence fatigue</b> from <code class="text-sky-300">.FIT</code>, plus conditional <b>EP / EPH</b> &amp; a 28-day climbing baseline on trails/hills.
           </p>
         </div>
 
@@ -524,9 +525,9 @@
           <div class="w-10 h-10 rounded-lg bg-slate-800 text-indigo-400 flex items-center justify-center text-lg mb-3 border border-slate-700/60">
             <i class="fa-solid fa-bed"></i>
           </div>
-          <h3 class="text-base font-semibold text-slate-100 mb-1.5">HRV, Sleep &amp; Watch HR Zone Sync</h3>
+          <h3 class="text-base font-semibold text-slate-100 mb-1.5">VO2Max Trend, Sleep &amp; SpO2 Alerts</h3>
           <p class="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            Integrates overnight HRV (with personal baseline), 7-day RHR avg, Wake Body Battery, Stress, Sleep Score/Deep/REM stages, and dynamically syncs watch Z1~Z5 zones &amp; LTHR.
+            Tracks 28d VO2Max, Fitness Age, 7d HRV trends (with staleness guard), RHR, and sleep HR/stress; surfaces SpO2 alerts only on anomalies while syncing watch Z1~Z5 zones &amp; LTHR.
           </p>
         </div>
 

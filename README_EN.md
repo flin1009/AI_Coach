@@ -20,7 +20,7 @@
 
 > 🌐 **Official Interactive Showcase Website**: [https://flin1009.github.io/AI_Coach/en.html](https://flin1009.github.io/AI_Coach/en.html) (Features mobile Telegram report preview, live VDOT running formula calculator & aerobic decoupling laboratory)
 
-**AI Coach** is a fully automated, serverless marathon training diagnosis and prescription system engineered for endurance runners. Operating on a scheduled daily pipeline via **GitHub Actions** (100% zero-server cost), it automatically synchronizes running metrics and lap telemetries from **Garmin Connect**, tracks **upcoming target races within 90 days**, fetches on-the-spot historical temperature and humidity from **Open-Meteo**, and leverages **Google Gemini AI** (featuring multi-model automated failover). By synthesizing **Jack Daniels' VDOT running formula**, **Acute:Chronic Workload Ratio (ACWR)**, and **Joe Friel's Aerobic Decoupling %**, it generates an adaptive daily workout prescription with exact target paces and distances, dispatching dual-track structured telemetry reports and 3 high-resolution visualization charts directly to the runner's **Telegram**.
+**AI Coach** is a fully automated, serverless marathon, 100K ultra, and trail training diagnosis system engineered for endurance runners. Operating daily via **GitHub Actions** (100% zero-server cost), it syncs **Garmin Connect** telemetry and **upcoming target races within 90 days**, queries **Open-Meteo** hourly micro-weather and daily forecasts, and uses **Google Gemini AI** (cross-generation failover) to synthesize **Jack Daniels' VDOT**, **ACWR**, **Joe Friel's Aerobic Decoupling %**, **First-vs-Second Half Form Fatigue**, and **Conditional Trail/Climb EP & EPH**. It decouples a distraction-free compact Telegram report from a full-context AI payload, delivering an **Action-First 3-section coaching prescription** and 3 HD charts every morning.
 
 ---
 
@@ -49,7 +49,7 @@ flowchart TB
             direction TB
             MAIN["<b>main.py</b><br/>Execution Engine<br/>Yesterday (D-1) / Rest Day"]
             CONF["<b>config.py</b><br/>Secrets & Personalization"]
-            UTIL["<b>utils.py</b><br/>ACWR / Mileage / VDOT / Races"]
+            UTIL["<b>utils.py</b><br/>ACWR / VDOT / Decoupling / EP-EPH / Form Fatigue"]
         end
 
         subgraph G_DATA["📡 Data Ingestion Layer"]
@@ -64,7 +64,7 @@ flowchart TB
         direction LR
         subgraph G_AI["🧠 AI Inference Layer"]
             direction TB
-            AI["<b>ai_service.py</b><br/>Gemini 4 Hydrogen / 3.x / 2.5 Failover<br/>Periodization & Phase Detection<br/><b>Adaptive Daily Workout Menu</b>"]
+            AI["<b>ai_service.py</b><br/>Gemini 4 Hydrogen / 3.x / 2.5 Failover<br/>Action-First 3-Section Coaching<br/><b>Decision Menu ➔ Diagnostics ➔ Recovery</b>"]
         end
 
         subgraph G_CHART["📊 Telemetry Visualization"]
@@ -138,12 +138,12 @@ flowchart TB
 ## 🌟 Core Highlights
 
 ### 1. ⌚ Comprehensive Garmin Telemetry Analysis (Official Personal API + `.FIT`)
-* **Core Performance**: Moving vs. elapsed time, distance, calories, avg/best pace, **Grade Adjusted Pace (GAP)**, avg/max heart rate.
-* **Advanced Running Dynamics**: Full breakdown of **Running Power & Normalized Power (NP)**, **Cadence (spm)**, **Stride Length (m)**, **Vertical Oscillation (cm)**, **Stride Ratio (%)**, and **Ground Contact Time (ms)** to evaluate running economy and landing stress.
+* **Core Performance & Readable Durations**: Moving vs. elapsed time (`XhXXm` for runs ≥ 60 min + pause duration), distance, calories, avg/best pace, **Grade Adjusted Pace (GAP)**, avg/max HR, and total ascent/descent with min~max elevation range.
+* **Advanced Running Dynamics & Form Fatigue**: Parses **Running Power / NP**, **Cadence**, **Stride Length**, **Vertical Oscillation**, **Stride Ratio**, and **GCT**, plus first-vs-second half **Form Fatigue** deltas (GCT drift, stance balance shift, cadence drop) and FIT session **RPE / Feel**.
+* **Conditional Trail & Climb Efficiency (`EP` / `EPH`)**: Automatically activates on `trail` runs or climbs (elevation gain ≥ 200m or ≥ 10 m/km) to report **Effort Points (`dist_km + gain_m/100`)** and **Elapsed/Moving EPH**, while keeping a **28-day hill/trail EPH baseline** for AI race-readiness assessment—zero clutter on flat road runs.
 * **Stamina & Physiological Drain**: Tracks **Real-time Stamina** (`begin` → `end` / `min %`), **Body Battery Drain**, and **Estimated Sweat Loss (`waterEstimated` mL)** to refine marathon and 100K/120K ultra fueling strategies.
-* **Heart Rate Zones (Z1~Z5) & Watch Thresholds**: Parses exact time-in-zone from `.FIT` files and automatically syncs your watch's **Z1~Z5 boundaries and LTHR**.
-* **Physiological Load**: Aerobic & Anaerobic Training Effect (TE + workload message), Activity Training Load, and VO2 Max.
-* **Detailed Lap Breakdown**: Decodes raw `.FIT` files for **per-lap distance** (`1.00km` / `400m` / `195m`), pace, heart rate, power, cadence, and elevation gain.
+* **HR Zones, Watch Thresholds & Fitness Trends**: Parses `.FIT` time-in-zone, syncs watch **Z1~Z5 boundaries & LTHR**, and fetches **28-day precise VO2 Max trend (`vo2MaxPreciseValue`)** alongside **Fitness Age v2**.
+* **Smart 5km Aggregation & Interval Summaries**: Decodes per-lap details and collapses marathons/ultras (`> 20` laps) into compact **5km segments** to prevent mobile bloat, while isolating `INTERVAL_*` blocks (filtering out `RWD_*` walk/stand noise).
 * **Dual-Window Rolling Mileage**: Displays cumulative **7-day running distance (and run count)** alongside the **28-day weekly average** inside the ACWR block.
 
 ### 2. 🌤️ Historical Micro-Weather Ingestion (Open-Meteo)
@@ -204,15 +204,16 @@ $$
   * **Weekdays**: Provides a single core workout alongside dual execution options: **Morning Runners** (warmup/fasted fueling) vs. **Evening Runners** (afternoon nutrition/workday stress regulation).
   * **Weekends**: Prescribes a core long workout with dynamic 3-slot adaptations: **Afternoon (Top Pick)**, **Morning (Race Simulation)**, and **Evening (Short & Controlled)**.
 
-### 8. 🩺 HRV, Sleep, Stress & Recovery Graceful Degradation
-* Ingests overnight **HRV (last night avg, 7-day avg, personal balanced baseline, 5-min peak, status)**, **Resting Heart Rate (+ 7-day avg)**, **Body Battery (Wake / Sleep Charge / Current)**, **Daily Stress Levels**, and **Sleep Quality (Total Duration, Sleep Score, Deep & REM stages)**.
-* **Zero-Crash Protection**: If watch is not worn during sleep, the system seamlessly bypasses this section without error; when present, it guides autonomic recovery assessments.
+### 8. 🩺 HRV, Sleep, SpO2 Alerts & Freshness Protection
+* Ingests overnight **HRV (with 7-day trend & freshness guard against stale nights)**, **Resting HR (7d avg)**, **Body Battery**, **Stress**, **Daily Steps / Sedentary minutes**, and **Sleep Quality (Duration, Score, Deep/REM, Sleep HR, Sleep Stress, Respiration & SpO2)**.
+* **Anomaly-Only Mobile Alerts**: Compact Telegram mode keeps high-signal readiness metrics and surfaces `⚠️ SpO2 Low Alert` only when average `< 93%` or min `< 90%`, while passing full sleep/step telemetry and `sleepScoreFeedback` to Gemini.
+* **Zero-Crash Protection**: Seamlessly skips stale HRV or unworn sleep nights without failing.
 
-### 9. 📊 Standalone HD Telemetry Charts & Telegram Delivery
-* **Smart Message Splitting**:
-  * **Message 1 (Telemetry Data)**: Runner background, VDOT paces, race countdown, HRV/RHR recovery, ACWR, recent history, and lap splits.
-  * **Message 2 (Gemini AI Coach Insights)**: Begins with `🤖 [Gemini AI Coach Insights]`, presenting comprehensive diagnostics, periodization notes, and the daily menu.
-  * **Character Limit Safety**: Automatic segmentation if a section exceeds Telegram's 4,000-character limit.
+### 9. 📊 Action-First AI Coaching & Dual-Track Telegram Delivery
+* **Mobile-Compact vs. Full AI Context Decoupling**:
+  * **Message 1 (Compact Mobile Telemetry)**: Merges VO2Max & Fitness Age into the header, hides redundant static tables/raw enums, collapses `>20` laps into 5km summaries, and formats long durations cleanly.
+  * **Message 2 (Action-First 3-Section Gemini Insights)**: Receives the complete telemetry payload (watch HR zones, 28d VO2Max curve, sleep stress/HR, 5km EPH, 28d EPH baseline) and responds in strict order: **`1. 🎯 Today's Decision & Menu` → `2. 🔍 Key Diagnostics` → `3. 💧 Recovery & Fueling`**.
+  * **Character Limit Safety**: Automatic segmentation if any block exceeds Telegram's 4,000-character limit.
 * **3 Standalone Full-Resolution Charts**: Pushes high-definition charts (**ACWR Gauge**, **HR Zones Donut**, and **Pace & HR Dual-Axis Trend**) individually via Telegram `sendPhoto` for crystal-clear readability on mobile devices.
 * **Clean Monospace Lap Tables**: Cleanly formatted lap splits with elevation gain and cadence.
 * **LaTeX & Markdown Cleanup**: Filters raw LaTeX syntax (`$\rightarrow$`) into standard arrows (`→`) and strips exposed Markdown markers (`**bold**`, `###`, `* ` bullets) for clean plain-text readability on Telegram.
