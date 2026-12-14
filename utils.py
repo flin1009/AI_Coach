@@ -147,7 +147,7 @@ def _format_5km_segments(laps):
         elev_gain = int(round(sum(float(l.get("elevationGain") or 0) for l in seg_laps)))
         end_km = start_km + seg_dist / 1000.0
         lines.append(
-            f"  - {start_km:.0f}~{end_km:.1f}km: {_format_lap_distance(seg_dist)} | {format_pace(avg_spd)} | {avg_hr}bpm | +{elev_gain}m | {avg_cad}spm | {format_duration(seg_dur)}"
+            f"  - {start_km:.1f}~{end_km:.1f}km: {_format_lap_distance(seg_dist)} | {format_pace(avg_spd)} | {avg_hr}bpm | +{elev_gain}m | {avg_cad}spm | {format_duration(seg_dur)}"
         )
     return "\n".join(lines)
 
@@ -536,6 +536,8 @@ def format_recovery_metrics(recovery, compact=False):
                 sleep_sub.append(f"睡眠壓力 {int(round(recovery['sleep_stress']))}")
             if recovery.get("sleep_respiration") is not None:
                 sleep_sub.append(f"呼吸 {recovery['sleep_respiration']:.0f}/m")
+            if recovery.get("sleep_feedback"):
+                sleep_sub.append(f"評價 {recovery['sleep_feedback']}")
         sleep_main = f"睡眠 {sleep_total}" if (compact and sleep_total) else (f"昨夜睡眠: {sleep_total}" if sleep_total else "昨夜睡眠")
         if sleep_sub:
             sleep_main += f" ({' | '.join(sleep_sub)})"
@@ -816,16 +818,9 @@ def format_aerobic_decoupling(decoupling_data):
 
 
 def format_interval_splits(split_summaries):
-    """將 Garmin activity detail 的 splitSummaries 格式化為間歇/結構分段摘要"""
+    """將 Garmin activity detail 的 splitSummaries 格式化為間歇/結構分段摘要（忽略 RWD_* 跑走偵測雜訊）"""
     if not isinstance(split_summaries, list) or not split_summaries:
         return ""
-    meaningful = [
-        s for s in split_summaries
-        if isinstance(s, dict) and (s.get("distance") or s.get("duration"))
-    ]
-    if len(meaningful) <= 1 and not any(int(s.get("noOfSplits") or 1) > 1 for s in meaningful):
-        return ""
-
     type_labels = {
         "INTERVAL_ACTIVE": "主課表/Active",
         "INTERVAL_REST": "休息/Rest",
@@ -833,6 +828,15 @@ def format_interval_splits(split_summaries):
         "INTERVAL_WARMUP": "暖身/Warmup",
         "INTERVAL_COOLDOWN": "緩和/Cooldown",
     }
+    meaningful = [
+        s for s in split_summaries
+        if isinstance(s, dict)
+        and str(s.get("splitType") or "").upper() in type_labels
+        and (s.get("distance") or s.get("duration"))
+    ]
+    if len(meaningful) <= 1 and not any(int(s.get("noOfSplits") or 1) > 1 for s in meaningful):
+        return ""
+
     lines = ["⚡ 【結構分段摘要 (Garmin Split Summaries)】"]
     for s in meaningful:
         stype = str(s.get("splitType") or "SPLIT").upper()

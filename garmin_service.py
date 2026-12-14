@@ -733,7 +733,10 @@ def fetch_daily_recovery_metrics(client, target_date=None):
                 hrv_history = []
 
         if hrv_history:
-            hrv_data = {"hrvSummary": hrv_history[-1]}
+            yest_str = (base_date - datetime.timedelta(days=1)).isoformat()
+            latest_hrv_date = str(hrv_history[-1].get("calendarDate", ""))[:10]
+            if not latest_hrv_date or latest_hrv_date >= yest_str:
+                hrv_data = {"hrvSummary": hrv_history[-1]}
         else:
             try:
                 hrv_data = client.get_hrv_data(target_date) or {}

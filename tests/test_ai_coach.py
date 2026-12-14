@@ -191,7 +191,8 @@ class TestUtils(unittest.TestCase):
         ] + [{"lapIndex": 42, "distance": 195, "averageSpeed": 3.50, "averageHR": 162, "elevationGain": 0, "averageRunCadence": 180, "duration": 56}]
         grouped_text = utils.format_laps_table(marathon_laps)
         self.assertIn("每5km彙整，共 43 圈", grouped_text)
-        self.assertIn("0~5.0km:", grouped_text)
+        self.assertIn("0.0~5.0km:", grouped_text)
+        self.assertIn("5.0~10.0km:", grouped_text)
         self.assertNotIn("L42:", grouped_text)
 
     def test_format_recovery_metrics_compact_hides_normal_spo2_and_alerts_on_low(self):
@@ -210,6 +211,7 @@ class TestUtils(unittest.TestCase):
             "sleep_deep_seconds": 5400,
             "sleep_rem_seconds": 5400,
             "sleep_respiration": 14.0,
+            "sleep_feedback": "POSITIVE_LONG_AND_DEEP",
             "spo2_avg": 96.0,
             "spo2_min": 91,
             "daily_steps": 9000,
@@ -221,6 +223,10 @@ class TestUtils(unittest.TestCase):
         self.assertNotIn("呼吸", compact_normal)
         self.assertNotIn("血氧", compact_normal)
         self.assertNotIn("日常步數", compact_normal)
+        self.assertNotIn("POSITIVE_LONG_AND_DEEP", compact_normal)
+
+        full_normal = utils.format_recovery_metrics(normal_rec, compact=False)
+        self.assertIn("評價 POSITIVE_LONG_AND_DEEP", full_normal)
 
         low_spo2_rec = dict(normal_rec, spo2_avg=92.0, spo2_min=86)
         compact_warn = utils.format_recovery_metrics(low_spo2_rec, compact=True)
@@ -817,6 +823,26 @@ class TestGarminService(unittest.TestCase):
         ])
         self.assertIn("主課表/Active: 6段 | 6.00km | 配速 4:10 | 心率 168bpm | 功率 295W", split_str)
         self.assertIn("休息/Rest: 6段 | 1.20km", split_str)
+
+        # 一般馬拉松即使含 RWD_RUN / RWD_WALK / RWD_STAND 跑走偵測摘要，也不應誤印為間歇結構分段
+        marathon_rwd_splits = [
+            {"splitType": "INTERVAL_ACTIVE", "noOfSplits": 1, "distance": 42366, "averageSpeed": 2.31},
+            {"splitType": "RWD_RUN", "noOfSplits": 15, "distance": 38000, "averageSpeed": 2.5},
+            {"splitType": "RWD_WALK", "noOfSplits": 12, "distance": 4366, "averageSpeed": 1.2},
+            {"splitType": "RWD_STAND", "noOfSplits": 8, "duration": 600},
+        ]
+        self.assertEqual(utils.format_interval_splits(marathon_rwd_splits), "")
+
+        # 過期的 HRV (>=2 天前) 不應誤當作昨夜 HRV 回傳
+        stale_client = MagicMock()
+        stale_client.get_user_summary.return_value = {"restingHeartRate": 53}
+        stale_client.get_hrv_history.return_value = [
+            {"calendarDate": "2026-12-09", "lastNightAvg": 41, "weeklyAvg": 45, "status": "LOW"},
+        ]
+        stale_client.get_sleep_data.return_value = {}
+        stale_rec = garmin_service.fetch_daily_recovery_metrics(stale_client, target_date="2026-12-14")
+        self.assertIsNotNone(stale_rec)
+        self.assertIsNone(stale_rec["hrv_last_night"])
 
         # 驗證 FIT session & lap 進階欄位解析
         fake_msgs = {
