@@ -694,3 +694,36 @@ def format_upcoming_races(races):
     return "\n".join(lines)
 
 
+def format_api_key_expiry_reminder(api_key, expires_at_str, remind_days=30, reference_now=None):
+    """檢查 Garmin Personal API Key 到期日，於到期前 remind_days 天內回傳 Telegram 提醒文字"""
+    if not api_key or not expires_at_str:
+        return ""
+    try:
+        expiry_date = datetime.date.fromisoformat(str(expires_at_str).strip()[:10])
+    except Exception:
+        return ""
+
+    today = (reference_now or get_local_now()).date()
+    days_left = (expiry_date - today).days
+    if days_left > remind_days:
+        return ""
+
+    if days_left > 0:
+        return (
+            "🔑 【Garmin API Key 到期提醒】\n"
+            f"您的 GARMIN_PERSONAL_API_KEY 將於 {expiry_date.isoformat()} 到期（剩餘 {days_left} 天），"
+            "請記得至 Garmin Connect Web 重新產生金鑰並更新 GitHub Secrets。"
+        )
+    if days_left == 0:
+        return (
+            "⚠️ 【Garmin API Key 今日到期】\n"
+            f"您的 GARMIN_PERSONAL_API_KEY 將於今日 ({expiry_date.isoformat()}) 到期，"
+            "請盡速至 Garmin Connect Web 重新產生金鑰並更新 GitHub Secrets。"
+        )
+    return (
+        "🚨 【Garmin API Key 已過期提醒】\n"
+        f"您的 GARMIN_PERSONAL_API_KEY 已於 {expiry_date.isoformat()} 到期（已過 {abs(days_left)} 天），"
+        "請盡速至 Garmin Connect Web 重新產生金鑰並更新 GitHub Secrets。"
+    )
+
+

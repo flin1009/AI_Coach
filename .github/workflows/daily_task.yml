@@ -26,9 +26,13 @@ jobs:
       - name: Execute Script
         env:
           # --- 1. 必填帳號與 API 金鑰 ---
+          GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
+          GARMIN_API_KEY_EXPIRES_AT: ${{ secrets.GARMIN_API_KEY_EXPIRES_AT }}
+          GARMIN_API_KEY_REMIND_DAYS: ${{ secrets.GARMIN_API_KEY_REMIND_DAYS }}
           GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
           GARMIN_PWD: ${{ secrets.GARMIN_PWD }}
           GARMINTOKENS: ${{ secrets.GARMINTOKENS }}
+          TARGET_RACES: ${{ secrets.TARGET_RACES }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

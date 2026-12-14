@@ -1,12 +1,14 @@
 import base64
 import datetime
 import importlib
+import io
 import json
 import os
 import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from unittest.mock import MagicMock, patch
 
 # Ensure project root is importable
@@ -305,7 +307,9 @@ class TestGarminService(unittest.TestCase):
         }
         mock_client.get_scheduled_workouts.return_value = {"calendarItems": [race_item]}
 
-        with patch.object(garmin_service, "get_local_now", return_value=fake_now):
+        with patch.object(garmin_service, "get_local_now", return_value=fake_now), \
+             patch.object(garmin_service, "RACES_CONFIG_PATH", "__nonexistent_races__.json"), \
+             patch.object(garmin_service, "TARGET_RACES", None):
             races = garmin_service.fetch_upcoming_races(mock_client, months_ahead=2)
             self.assertEqual(len(races), 1)
             self.assertEqual(races[0]["days_left"], 0)
@@ -330,7 +334,9 @@ class TestGarminService(unittest.TestCase):
 
         mock_client.get_scheduled_workouts.side_effect = fake_get_scheduled_workouts
 
-        with patch.object(garmin_service, "get_local_now", return_value=fake_now):
+        with patch.object(garmin_service, "get_local_now", return_value=fake_now), \
+             patch.object(garmin_service, "RACES_CONFIG_PATH", "__nonexistent_races__.json"), \
+             patch.object(garmin_service, "TARGET_RACES", None):
             races_default = garmin_service.fetch_upcoming_races(mock_client, months_ahead=1)
             self.assertEqual(races_default, [])
 
@@ -345,7 +351,8 @@ class TestGarminService(unittest.TestCase):
         b64_token = base64.b64encode(raw_json.encode("utf-8")).decode("ascii")
         mock_instance = MagicMock()
 
-        with patch.object(garmin_service, "GARMIN_EMAIL", None), \
+        with patch.object(garmin_service, "GARMIN_PERSONAL_API_KEY", None), \
+             patch.object(garmin_service, "GARMIN_EMAIL", None), \
              patch.object(garmin_service, "GARMIN_PWD", None), \
              patch.object(garmin_service, "GARMIN_TOKENS", b64_token), \
              patch.object(garmin_service, "Garmin", return_value=mock_instance) as mock_garmin:
@@ -367,6 +374,7 @@ class TestGarminService(unittest.TestCase):
         second_client.login.side_effect = verify_env_cleared
 
         with patch.dict(os.environ, {"GARMINTOKENS": raw_json}, clear=False), \
+             patch.object(garmin_service, "GARMIN_PERSONAL_API_KEY", None), \
              patch.object(garmin_service, "GARMIN_EMAIL", "runner@example.com"), \
              patch.object(garmin_service, "GARMIN_PWD", "secret"), \
              patch.object(garmin_service, "GARMIN_TOKENS", raw_json), \
@@ -379,11 +387,223 @@ class TestGarminService(unittest.TestCase):
             self.assertEqual(os.environ.get("GARMINTOKENS"), raw_json)
 
     def test_get_garmin_client_requires_token_or_credentials(self):
-        with patch.object(garmin_service, "GARMIN_EMAIL", None), \
+        with patch.object(garmin_service, "GARMIN_PERSONAL_API_KEY", None), \
+             patch.object(garmin_service, "GARMIN_EMAIL", None), \
              patch.object(garmin_service, "GARMIN_PWD", None), \
              patch.object(garmin_service, "GARMIN_TOKENS", None):
             with self.assertRaises(ValueError):
                 garmin_service.get_garmin_client()
+
+    def test_get_garmin_client_prefers_personal_api_key(self):
+        mock_token_resp = MagicMock()
+        mock_token_resp.status_code = 200
+        mock_token_resp.headers = {"Content-Type": "text/plain"}
+        mock_token_resp.text = "jwt.bearer.token"
+
+        mock_session = MagicMock()
+        mock_session.headers = {}
+        mock_session.post.return_value = mock_token_resp
+
+        with patch.object(garmin_service, "GARMIN_PERSONAL_API_KEY", "pk_test_123"), \
+             patch.object(garmin_service.requests, "Session", return_value=mock_session):
+            client = garmin_service.get_garmin_client()
+            self.assertIsInstance(client, garmin_service.GarminPersonalApiClient)
+            mock_session.post.assert_called_once_with(
+                garmin_service.PERSONAL_TOKEN_URL,
+                headers={"Authorization": "ApiKey pk_test_123"},
+                timeout=20,
+            )
+            self.assertEqual(mock_session.headers["Authorization"], "Bearer jwt.bearer.token")
+
+    def test_personal_api_normalizes_activities_and_handles_204_hrv(self):
+        mock_session = MagicMock()
+        mock_session.headers = {"Authorization": "Bearer tok"}
+
+        act_resp = MagicMock()
+        act_resp.status_code = 200
+        act_resp.json.return_value = [{
+            "activityId": 101,
+            "averageRunningCadenceInStepsPerMinute": 172.0,
+            "maxRunningCadenceInStepsPerMinute": 186.0,
+            "avgStrideLength": 105.5,
+            "avgVerticalOscillation": 8.2,
+            "avgVerticalRatio": 7.8,
+            "avgGroundContactTime": 240.0,
+        }]
+
+        hrv_resp = MagicMock()
+        hrv_resp.status_code = 204
+
+        mock_session.request.side_effect = [act_resp, hrv_resp]
+        client = garmin_service.GarminPersonalApiClient("pk", session=mock_session)
+
+        acts = client.get_activities(0, 5)
+        self.assertEqual(len(acts), 1)
+        self.assertEqual(acts[0]["averageRunCadence"], 172.0)
+        self.assertEqual(acts[0]["maxRunCadence"], 186.0)
+        self.assertEqual(acts[0]["strideLength"], 105.5)
+        self.assertEqual(acts[0]["verticalOscillation"], 8.2)
+        self.assertEqual(acts[0]["verticalRatio"], 7.8)
+        self.assertEqual(acts[0]["groundContactTime"], 240.0)
+
+        hrv = client.get_hrv_data("2026-12-14")
+        self.assertEqual(hrv, {})
+
+    def test_personal_api_fit_splits_and_hr_zones_single_download_cache(self):
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as zf:
+            zf.writestr("25378664540_ACTIVITY.fit", b"FAKE_FIT_BYTES")
+
+        dl_resp = MagicMock()
+        dl_resp.status_code = 200
+        dl_resp.content = zip_buf.getvalue()
+
+        mock_session = MagicMock()
+        mock_session.headers = {"Authorization": "Bearer tok"}
+        mock_session.request.return_value = dl_resp
+
+        fake_messages = {
+            "session_mesgs": [{"sport": "running"}],
+            "lap_mesgs": [
+                {
+                    "total_distance": 1000.0,
+                    "total_timer_time": 300.0,
+                    "enhanced_avg_speed": 3.333,
+                    "avg_heart_rate": 145,
+                    "total_ascent": 12,
+                    "avg_running_cadence": 85,
+                    "avg_fractional_cadence": 0.5,
+                    "avg_power": 240,
+                }
+            ],
+            "time_in_zone_mesgs": [
+                {
+                    "reference_mesg": "session",
+                    "time_in_hr_zone": [15.0, 120.0, 600.0, 300.0, 60.0, 5.0],
+                }
+            ],
+        }
+        mock_decoder = MagicMock()
+        mock_decoder.read.return_value = (fake_messages, [])
+
+        with patch.object(garmin_service, "FitStream") as mock_stream, \
+             patch.object(garmin_service, "FitDecoder", return_value=mock_decoder):
+            mock_stream.from_byte_array.return_value = MagicMock()
+            client = garmin_service.GarminPersonalApiClient("pk", session=mock_session)
+
+            splits = client.get_activity_splits(25378664540)
+            zones = client.get_activity_hr_in_timezones(25378664540)
+
+        # 下載只會執行一次並快取給 splits 與 hr_zones 共用
+        mock_session.request.assert_called_once_with(
+            "GET",
+            f"{garmin_service.PERSONAL_API_BASE_URL}/download-service/files/activity/25378664540",
+            params=None,
+            timeout=30,
+        )
+        self.assertEqual(len(splits["lapDTOs"]), 1)
+        self.assertEqual(splits["lapDTOs"][0]["averageRunCadence"], 171.0)
+        self.assertEqual(splits["lapDTOs"][0]["avgPower"], 240.0)
+        self.assertEqual(
+            zones,
+            [
+                {"zoneNumber": 1, "secsInZone": 120.0},
+                {"zoneNumber": 2, "secsInZone": 600.0},
+                {"zoneNumber": 3, "secsInZone": 300.0},
+                {"zoneNumber": 4, "secsInZone": 60.0},
+                {"zoneNumber": 5, "secsInZone": 5.0},
+            ],
+        )
+
+    def test_extract_hr_zones_from_fit_record_fallback(self):
+        t0 = datetime.datetime(2026, 12, 13, 6, 0, 0)
+        messages = {
+            "record_mesgs": [
+                {"timestamp": t0, "heart_rate": 110},
+                {"timestamp": t0 + datetime.timedelta(seconds=5), "heart_rate": 115},   # Z2: 5s
+                {"timestamp": t0 + datetime.timedelta(seconds=15), "heart_rate": 150},  # Z4: 10s
+                {"timestamp": t0 + datetime.timedelta(seconds=20), "heart_rate": 170},  # Z5: 5s
+            ]
+        }
+        zone_cfg = {
+            "zone1Floor": 93,
+            "zone2Floor": 108,
+            "zone3Floor": 126,
+            "zone4Floor": 147,
+            "zone5Floor": 162,
+        }
+        zones = garmin_service._extract_hr_zones_from_fit(messages, zone_config=zone_cfg)
+        self.assertEqual(zones[1]["secsInZone"], 5.0)
+        self.assertEqual(zones[3]["secsInZone"], 10.0)
+        self.assertEqual(zones[4]["secsInZone"], 5.0)
+
+    def test_fetch_upcoming_races_reads_target_races_env_and_races_json(self):
+        fake_now = datetime.datetime(2026, 12, 14, 4, 0, 0)
+        client = garmin_service.GarminPersonalApiClient("pk")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            races_file = os.path.join(tmpdir, "races.json")
+            with open(races_file, "w", encoding="utf-8") as f:
+                json.dump([
+                    {"title": "2026 台北馬拉松", "date": "2026-12-20", "distance_km": 42.2},
+                    {"title": "2026 舊賽事", "date": "2026-12-01", "distance_km": 21.1},
+                ], f)
+
+            env_races = "2026-12-13|昨日測試賽|10km; 2026-12-20|2026 台北馬拉松|42.2; 2027-01-10|新竹半馬|21.1"
+            with patch.object(garmin_service, "get_local_now", return_value=fake_now), \
+                 patch.object(garmin_service, "RACES_CONFIG_PATH", races_file), \
+                 patch.object(garmin_service, "TARGET_RACES", env_races):
+                races = garmin_service.fetch_upcoming_races(client, months_ahead=3, days_back=1)
+
+        self.assertEqual([r["title"] for r in races], ["昨日測試賽", "2026 台北馬拉松", "新竹半馬"])
+        self.assertEqual([r["days_left"] for r in races], [-1, 6, 27])
+        self.assertEqual(races[0]["distance_km"], 10.0)
+
+    def test_repo_races_json_loads_all_five_user_races(self):
+        fake_now = datetime.datetime(2026, 12, 14, 14, 0, 0)
+        client = garmin_service.GarminPersonalApiClient("pk")
+        with patch.object(garmin_service, "get_local_now", return_value=fake_now), \
+             patch.object(garmin_service, "TARGET_RACES", None):
+            races = garmin_service.fetch_upcoming_races(client, months_ahead=5, days_back=0)
+        self.assertEqual(
+            [(r["date"], r["title"], r["distance_km"]) for r in races],
+            [
+                ("2027-01-10", "Kaohsiung Fubon Marathon", 42.2),
+                ("2027-02-28", "第十屆奮起雲擁_159甲經典百K馬拉松挑戰賽", 100.0),
+                ("2027-03-13", "第16屆南橫(霧鹿峽谷)超級馬拉松", 100.0),
+                ("2027-03-21", "大亞旺萊馬拉松", 42.2),
+                ("2027-04-18", "富士五湖超級馬拉松", 120.0),
+            ],
+        )
+
+    def test_format_api_key_expiry_reminder(self):
+        self.assertEqual(
+            utils.format_api_key_expiry_reminder(
+                None, "2027-12-14", remind_days=30, reference_now=datetime.datetime(2027, 12, 1)
+            ),
+            "",
+        )
+        self.assertEqual(
+            utils.format_api_key_expiry_reminder(
+                "pk", "2027-12-14", remind_days=30, reference_now=datetime.datetime(2027, 11, 13)
+            ),
+            "",
+        )
+        msg_30 = utils.format_api_key_expiry_reminder(
+            "pk", "2027-12-14", remind_days=30, reference_now=datetime.datetime(2027, 11, 14)
+        )
+        self.assertIn("2027-12-14", msg_30)
+        self.assertIn("剩餘 30 天", msg_30)
+
+        msg_0 = utils.format_api_key_expiry_reminder(
+            "pk", "2027-12-14", remind_days=30, reference_now=datetime.datetime(2027, 12, 14)
+        )
+        self.assertIn("今日 (2027-12-14) 到期", msg_0)
+
+        msg_past = utils.format_api_key_expiry_reminder(
+            "pk", "2027-12-14", remind_days=30, reference_now=datetime.datetime(2027, 12, 16)
+        )
+        self.assertIn("已過 2 天", msg_past)
 
 
 class TestWeatherService(unittest.TestCase):
@@ -872,6 +1092,45 @@ class TestMainFlow(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 1)
         self.assertEqual(len(sent_texts), 1)
         self.assertIn("❌ Garmin 報表執行錯誤: Auth failed", sent_texts[0])
+
+    def test_run_main_task_appends_api_key_expiry_reminder_to_telegram(self):
+        fake_now = datetime.datetime(2027, 11, 20, 4, 0, 0)
+        activities = [
+            {
+                "activityId": 1,
+                "startTimeLocal": "2027-11-18 18:00:00",
+                "activityType": {"typeKey": "running"},
+                "distance": 10000,
+                "duration": 3000,
+            }
+        ]
+        sent_texts = []
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(main, "LOCAL_SAVE_DIR", tmpdir), \
+             patch.object(main, "GARMIN_PERSONAL_API_KEY", "pk_live_123"), \
+             patch.object(main, "GARMIN_API_KEY_EXPIRES_AT", "2027-12-14"), \
+             patch.object(main, "GARMIN_API_KEY_REMIND_DAYS", 30), \
+             patch.object(main, "get_local_now", return_value=fake_now), \
+             patch.object(utils, "get_local_now", return_value=fake_now), \
+             patch.object(main, "get_genai_client", return_value=MagicMock()), \
+             patch.object(main, "detect_candidate_models", return_value=["models/gemini-4-hydrogen"]), \
+             patch.object(main, "get_garmin_client", return_value=MagicMock()), \
+             patch.object(main, "fetch_recent_activities", return_value=activities), \
+             patch.object(main, "fetch_extended_activities", return_value=activities), \
+             patch.object(main, "fetch_daily_recovery_metrics", return_value=None), \
+             patch.object(main, "fetch_upcoming_races", return_value=[]), \
+             patch.object(main, "get_today_weather_forecast", return_value=None), \
+             patch.object(main, "generate_rest_day_advice", return_value=("今日休整超補償", "models/gemini-4-hydrogen")), \
+             patch.object(main, "send_telegram", side_effect=sent_texts.append), \
+             patch.object(main, "send_telegram_photo"), \
+             patch.object(main.time, "sleep"):
+            main.run_main_task()
+
+        self.assertEqual(len(sent_texts), 1)
+        self.assertIn("Garmin API Key 到期提醒", sent_texts[0])
+        self.assertIn("2027-12-14", sent_texts[0])
+        self.assertIn("剩餘 24 天", sent_texts[0])
 
 
 if __name__ == "__main__":

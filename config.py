@@ -12,9 +12,13 @@ def _get_env(key, default=""):
 
 # --- 1. 帳號與密鑰設定 (由環境變數讀取) ---
 # GitHub Actions 會將 Secrets 映射到這些變數名稱
+GARMIN_PERSONAL_API_KEY = _get_env("GARMIN_PERSONAL_API_KEY", None)
+GARMIN_API_KEY_EXPIRES_AT = _get_env("GARMIN_API_KEY_EXPIRES_AT", "2027-12-14")
+GARMIN_API_KEY_REMIND_DAYS = int(_get_env("GARMIN_API_KEY_REMIND_DAYS", "30"))
 GARMIN_EMAIL = _get_env("GARMIN_EMAIL", None)
 GARMIN_PWD = _get_env("GARMIN_PWD", None)
 GARMIN_TOKENS = _get_env("GARMINTOKENS", None)
+TARGET_RACES = _get_env("TARGET_RACES", None)
 TG_TOKEN = _get_env("TG_TOKEN", None)
 TG_CHAT_ID = _get_env("TG_CHAT_ID", None)
 GEMINI_API_KEY = _get_env("GEMINI_API_KEY", None)

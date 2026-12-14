@@ -6,6 +6,9 @@ from config import (
     ACTIVITIES_COUNT,
     DEFAULT_LAT,
     DEFAULT_LON,
+    GARMIN_API_KEY_EXPIRES_AT,
+    GARMIN_API_KEY_REMIND_DAYS,
+    GARMIN_PERSONAL_API_KEY,
     RUNNER_NAME,
     RUNNER_BIRTH_YEAR,
     RUNNER_PB,
@@ -32,7 +35,8 @@ from utils import (
     format_upcoming_races,
     format_yesterday_races,
     format_recent_races,
-    format_yesterday_race_context
+    format_yesterday_race_context,
+    format_api_key_expiry_reminder
 )
 from weather_service import (
     get_open_meteo_weather,
@@ -66,6 +70,19 @@ def _format_ai_section(section_title, ai_advice, used_model, best_model):
     else:
         model_note = f"(🤖 使用模型：{display_used})"
     return f"\n\n{section_title}\n{model_note}\n{ai_advice}"
+
+
+def _append_api_key_reminder(message_text, reference_now=None):
+    """若 Garmin Personal API Key 即將或已經到期，在 Telegram 訊息尾端附加提醒"""
+    reminder = format_api_key_expiry_reminder(
+        GARMIN_PERSONAL_API_KEY,
+        GARMIN_API_KEY_EXPIRES_AT,
+        remind_days=GARMIN_API_KEY_REMIND_DAYS,
+        reference_now=reference_now,
+    )
+    if reminder:
+        return f"{message_text}\n\n{'-' * 30}\n{reminder}"
+    return message_text
 
 
 def _format_acwr_lines(acwr_data, mileage_data):
@@ -215,8 +232,11 @@ def run_main_task():
             if used_model != best_model:
                 full_text = full_text.replace(rest_title_tpl.format(model=best_model), rest_title_tpl.format(model=used_model))
             
-            final_message = clean_ai_text(
-                full_text + _format_ai_section("🤖 【Gemini 休整與超補償指引】", ai_advice, used_model, best_model)
+            final_message = _append_api_key_reminder(
+                clean_ai_text(
+                    full_text + _format_ai_section("🤖 【Gemini 休整與超補償指引】", ai_advice, used_model, best_model)
+                ),
+                reference_now=local_now,
             )
             
             send_telegram(final_message)
@@ -418,8 +438,11 @@ def run_main_task():
             full_text = full_text.replace(active_title_tpl.format(model=best_model), active_title_tpl.format(model=used_model))
         
         # 7. 組裝並過濾 LaTeX 語法後推播
-        final_message = clean_ai_text(
-            full_text + _format_ai_section("🤖 【Gemini AI 教練建議】", ai_advice, used_model, best_model)
+        final_message = _append_api_key_reminder(
+            clean_ai_text(
+                full_text + _format_ai_section("🤖 【Gemini AI 教練建議】", ai_advice, used_model, best_model)
+            ),
+            reference_now=local_now,
         )
         
         send_telegram(final_message)
@@ -443,7 +466,7 @@ def run_main_task():
 
     except Exception as e:
         print(f"❌ 腳本執行錯誤: {str(e)}")
-        send_telegram(f"❌ Garmin 報表執行錯誤: {str(e)}")
+        send_telegram(_append_api_key_reminder(f"❌ Garmin 報表執行錯誤: {str(e)}"))
         sys.exit(1)
 
 if __name__ == "__main__":
