@@ -22,6 +22,8 @@ TARGET_RACES = _get_env("TARGET_RACES", None)
 TG_TOKEN = _get_env("TG_TOKEN", None)
 TG_CHAT_ID = _get_env("TG_CHAT_ID", None)
 GEMINI_API_KEY = _get_env("GEMINI_API_KEY", None)
+COACH_EDGE_URL = _get_env("COACH_EDGE_URL", None)
+COACH_INGEST_SECRET = _get_env("COACH_INGEST_SECRET", None)
 
 # --- 2. 跑者背景參數 (優先讀取環境變數，兼顧個人隱私與預設泛用值) ---
 RUNNER_NAME = _get_env("RUNNER_NAME", "Runner")

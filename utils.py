@@ -1084,7 +1084,32 @@ def _format_race_line(race, status_label):
     """格式化單列賽事清單項目"""
     dist = race.get("distance_km")
     dist_str = f" | {dist}km" if dist else ""
-    return f"  - 🚩 {race['date']} ({status_label}) {race['title']}{dist_str}"
+    gain = race.get("elevation_gain_m")
+    gain_str = ""
+    if gain is not None and float(gain) > 0:
+        gain_m = int(round(float(gain)))
+        if dist:
+            ep = float(dist) + float(gain) / 100.0
+            gain_str = f" | +{gain_m}m (EP {ep:.1f})"
+        else:
+            gain_str = f" | +{gain_m}m"
+    return f"  - 🚩 {race['date']} ({status_label}) {race['title']}{dist_str}{gain_str}"
+
+
+def format_runner_notes(notes):
+    """將從 Cloudflare D1 同步的跑者近期主觀體感筆記或出差/休跑行程格式化供 AI 參考"""
+    if not isinstance(notes, list) or not notes:
+        return ""
+    lines = ["📝 【跑者近期主觀筆記與行程限制】"]
+    for item in notes:
+        if not isinstance(item, dict) or not item.get("content"):
+            continue
+        nd = item.get("note_date") or ""
+        ud = item.get("until_date")
+        date_span = f"{nd}~{ud}" if ud and ud != nd else nd
+        ntype = "行程/鎖休" if item.get("note_type") == "blackout" else "體感筆記"
+        lines.append(f"  - [{ntype}] {date_span}: {item['content']}")
+    return "\n".join(lines) if len(lines) > 1 else ""
 
 
 def format_yesterday_races(yesterday_races):

@@ -32,6 +32,7 @@ import config
 import utils
 import garmin_service
 import weather_service
+import edge_service
 import ai_service
 import notifier
 import chart_service
@@ -1577,6 +1578,55 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("⛰️ 【近28日越野/爬坡 EPH 基準", ai_input)
         self.assertIn("OVERREACHING_14", ai_input)
         self.assertIn("LACTATE_THRESHOLD", ai_input)
+
+    def test_edge_service_bootstrap_dedup_notes_and_ingest(self):
+        # 未設定 URL/Secret 時優雅跳過，不發網路請求
+        with patch.object(edge_service.requests, "get") as mock_get, patch.object(edge_service.requests, "post") as mock_post:
+            self.assertEqual(edge_service.fetch_edge_bootstrap("", ""), {})
+            self.assertFalse(edge_service.push_edge_ingest({"a": 1}, "", ""))
+            mock_get.assert_not_called()
+            mock_post.assert_not_called()
+
+        # 正常設定時帶入 X-Coach-Secret Header
+        mock_get_resp = MagicMock()
+        mock_get_resp.status_code = 200
+        mock_get_resp.json.return_value = {"races": [], "notes": [], "overrides": {"runner_pb": "3:40"}}
+        mock_post_resp = MagicMock()
+        mock_post_resp.status_code = 200
+        with patch.object(edge_service.requests, "get", return_value=mock_get_resp) as mget, patch.object(
+            edge_service.requests, "post", return_value=mock_post_resp
+        ) as mpost:
+            boot = edge_service.fetch_edge_bootstrap("https://edge.example.workers.dev/", "sec-1")
+            self.assertEqual(boot["overrides"]["runner_pb"], "3:40")
+            mget.assert_called_once()
+            self.assertTrue(edge_service.push_edge_ingest({"daily_metrics": {"date": "2026-12-14"}}, "https://edge.example.workers.dev", "sec-1"))
+            mpost.assert_called_once()
+
+        # 驗證 extra_races 與 TARGET_RACES 去重並合併 elevation_gain_m
+        fake_now = datetime.datetime(2026, 12, 14, 8, 0, 0)
+        with patch.object(garmin_service, "get_local_now", return_value=fake_now), patch.object(
+            garmin_service, "TARGET_RACES", "2027-01-10|Kaohsiung Fubon Marathon|42.2"
+        ), patch.object(garmin_service, "RACES_CONFIG_PATH", "__nonexistent_races__.json"):
+            merged = garmin_service.fetch_upcoming_races(
+                None,
+                months_ahead=3,
+                extra_races=[
+                    {"date": "2027-01-10", "title": "Kaohsiung Fubon Marathon", "distance_km": 42.2, "elevation_gain_m": 120},
+                    {"date": "2027-02-14", "title": "山徑百K模擬賽", "distance_km": 50.0, "elevation_gain_m": 2200},
+                ],
+            )
+            self.assertEqual(len(merged), 2)
+            self.assertEqual(merged[0]["elevation_gain_m"], 120.0)
+            formatted_races = utils.format_upcoming_races(merged)
+            self.assertIn("+2200m (EP 72.0)", formatted_races)
+
+        # 驗證主觀筆記格式化
+        notes_str = utils.format_runner_notes([
+            {"note_date": "2026-12-14", "until_date": "2026-12-14", "note_type": "note", "content": "左小腿微痠"},
+            {"note_date": "2026-12-16", "until_date": "2026-12-18", "note_type": "blackout", "content": "台北出差"},
+        ])
+        self.assertIn("[體感筆記] 2026-12-14: 左小腿微痠", notes_str)
+        self.assertIn("[行程/鎖休] 2026-12-16~2026-12-18: 台北出差", notes_str)
 
 
 if __name__ == "__main__":

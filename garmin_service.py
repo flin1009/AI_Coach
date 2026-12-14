@@ -912,12 +912,17 @@ def _load_configured_races():
     return raw_items
 
 
-def fetch_upcoming_races(client, months_ahead=3, days_back=0):
+def get_configured_races_raw():
+    """公開回傳 TARGET_RACES 與 races.json 的原始賽事列表（供同步到 Cloudflare D1 防重複）"""
+    return _load_configured_races()
+
+
+def fetch_upcoming_races(client, months_ahead=3, days_back=0, extra_races=None):
     """取得未來指定月數內 (預設3個月/90天) 的目標賽事清單，並依日期去重排序
-    - 優先讀取手動設定之目標賽事（TARGET_RACES 環境變數與 races.json）
+    - 優先讀取手動設定之目標賽事（TARGET_RACES 環境變數、races.json 與 extra_races 雲端賽事）
     - 若使用舊版 garminconnect 客戶端，亦會合併 Garmin 行事曆上的目標賽事
     - 支援透過 days_back 回溯過去數日 (例如 days_back=1 供昨日活動關聯前一天賽事，包含跨月初情境)
-    - 解決跨月日曆網格導致同賽事重複出現的問題 (依據 item.id 或 (date, title) 唯一性去重)
+    - 解決跨月日曆網格與多來源重複問題 (依據 item.id 與 (date, normalized_title) 雙重去重)
     - 嚴格過濾 (today - days_back) 至 (today + 90天) 內的賽事
     - 計算倒數天數 (days_left；昨日為 -1，今日為 0) 與賽事距離 (公里)
     - 優雅降級：若 API 連線失敗或無資料，安全回傳空清單 []
@@ -928,6 +933,7 @@ def fetch_upcoming_races(client, months_ahead=3, days_back=0):
         max_date = today + datetime.timedelta(days=months_ahead * 30)
 
         seen_ids = set()
+        seen_date_titles = {}
         races = []
 
         def _append_race_item(item, require_event_type=False):
@@ -948,11 +954,9 @@ def fetch_upcoming_races(client, months_ahead=3, days_back=0):
             if not (min_date <= race_date <= max_date):
                 return
 
-            title = item.get("title") or item.get("eventTitle") or item.get("name") or "未命名賽事"
-            item_id = item.get("id") or item.get("eventId") or (clean_date_str, title)
-            if item_id in seen_ids:
-                return
-            seen_ids.add(item_id)
+            title = str(item.get("title") or item.get("eventTitle") or item.get("name") or "未命名賽事").strip()
+            norm_key = (clean_date_str, title.lower())
+            item_id = item.get("id") or item.get("eventId")
 
             dist_km = item.get("distance_km")
             if dist_km is not None:
@@ -966,18 +970,44 @@ def fetch_upcoming_races(client, months_ahead=3, days_back=0):
                 except Exception:
                     dist_km = None
 
-            races.append({
+            gain_m = item.get("elevation_gain_m")
+            if gain_m is not None:
+                try:
+                    gain_m = round(float(gain_m), 1)
+                except Exception:
+                    gain_m = None
+
+            if norm_key in seen_date_titles:
+                existing = seen_date_titles[norm_key]
+                if existing.get("distance_km") is None and dist_km is not None:
+                    existing["distance_km"] = dist_km
+                if existing.get("elevation_gain_m") is None and gain_m is not None:
+                    existing["elevation_gain_m"] = gain_m
+                return
+
+            if item_id is not None and item_id in seen_ids:
+                return
+            if item_id is not None:
+                seen_ids.add(item_id)
+
+            entry = {
                 "id": item.get("id"),
                 "title": title,
                 "date": clean_date_str,
                 "days_left": (race_date - today).days,
                 "distance_km": dist_km,
+                "elevation_gain_m": gain_m,
                 "completion_target": item.get("completion_target") or item.get("completionTarget"),
-            })
+            }
+            seen_date_titles[norm_key] = entry
+            races.append(entry)
 
-        # 1. 優先讀取手動設定之目標賽事（TARGET_RACES / races.json）
+        # 1. 優先讀取手動設定之目標賽事（TARGET_RACES / races.json / Cloudflare Edge 雲端賽事）
         for item in _load_configured_races():
             _append_race_item(item, require_event_type=False)
+        for item in (extra_races or []):
+            if isinstance(item, dict):
+                _append_race_item(item, require_event_type=False)
 
         # 2. 若為舊版 garminconnect 客戶端，補抓 Garmin 行事曆賽事
         if client is not None and not isinstance(client, GarminPersonalApiClient) and hasattr(client, "get_scheduled_workouts"):

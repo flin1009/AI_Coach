@@ -46,7 +46,12 @@ from utils import (
     calculate_ep_eph,
     format_ep_eph,
     calculate_eph_baseline,
-    format_eph_baseline
+    format_eph_baseline,
+    format_runner_notes
+)
+from edge_service import (
+    fetch_edge_bootstrap,
+    push_edge_ingest
 )
 from weather_service import (
     get_open_meteo_weather,
@@ -66,7 +71,8 @@ from garmin_service import (
     fetch_vo2max_trend,
     fetch_fitness_age,
     fetch_daily_recovery_metrics,
-    fetch_upcoming_races
+    fetch_upcoming_races,
+    get_configured_races_raw
 )
 from ai_service import (
     get_genai_client,
@@ -122,6 +128,50 @@ def _format_acwr_lines(acwr_data, mileage_data):
         f"  - 跑量統計: 近7日 {mileage_data['run_km_7d']:.2f} km ({mileage_data['run_count_7d']} 趟) | 近28日週均 {mileage_data['run_km_28d_weekly_avg']:.2f} km",
         "-" * 30,
     ]
+
+
+def _build_edge_ingest_payload(
+    today_date_str,
+    vo2_trend,
+    fitness_age_data,
+    recovery_metrics,
+    acwr_data,
+    mileage_data,
+    ai_full_text,
+    ai_advice,
+    hr_zone_profile_str,
+    eph_baseline_str,
+    primary_act=None,
+    ep_eph_data=None,
+):
+    """組裝送往 Cloudflare D1 / KV 的每日精簡指標與 AI 上下文"""
+    sleep_sec = (recovery_metrics or {}).get("sleep_seconds")
+    return {
+        "daily_metrics": {
+            "date": today_date_str,
+            "vo2max": vo2_trend.get("latest") if isinstance(vo2_trend, dict) else None,
+            "fitness_age": fitness_age_data.get("fitness_age") if isinstance(fitness_age_data, dict) else None,
+            "rhr": (recovery_metrics or {}).get("resting_hr"),
+            "hrv": (recovery_metrics or {}).get("hrv_last_night"),
+            "hrv_status": (recovery_metrics or {}).get("hrv_status"),
+            "sleep_score": (recovery_metrics or {}).get("sleep_score"),
+            "sleep_hours": round(float(sleep_sec) / 3600.0, 2) if sleep_sec else None,
+            "spo2_avg": (recovery_metrics or {}).get("spo2_avg"),
+            "acwr": acwr_data.get("acwr") if isinstance(acwr_data, dict) else None,
+            "run_km_7d": mileage_data.get("run_km_7d") if isinstance(mileage_data, dict) else None,
+            "run_km_28d_avg": mileage_data.get("run_km_28d_weekly_avg") if isinstance(mileage_data, dict) else None,
+            "primary_title": (primary_act or {}).get("activityName"),
+            "primary_dist_km": round(float(primary_act["distance"]) / 1000.0, 2) if (primary_act and primary_act.get("distance")) else None,
+            "primary_ep": ep_eph_data.get("ep") if isinstance(ep_eph_data, dict) else None,
+            "primary_eph": ep_eph_data.get("eph_total") if isinstance(ep_eph_data, dict) else None,
+        },
+        "races": get_configured_races_raw(),
+        "ai_full_text": ai_full_text,
+        "ai_advice": ai_advice,
+        "ai_advice_summary": ai_advice[:600] if ai_advice else "",
+        "zones_text": hr_zone_profile_str or "",
+        "eph_baseline_text": eph_baseline_str or "",
+    }
 
 
 def _build_shared_context_blocks(
@@ -192,6 +242,10 @@ def run_main_task():
 
         # 3. 取得長週期活動 (28天) 與今日生理指標 (優雅降級)
         local_now = get_local_now()
+        edge_boot = fetch_edge_bootstrap() or {}
+        edge_overrides = edge_boot.get("overrides") if isinstance(edge_boot.get("overrides"), dict) else {}
+        effective_pb = edge_overrides.get("runner_pb") or RUNNER_PB
+
         extended_activities = fetch_extended_activities(client_garmin, count=35)
         long_window_acts = extended_activities if extended_activities else activities
         acwr_data = calculate_acwr(long_window_acts, reference_now=local_now)
@@ -199,7 +253,7 @@ def run_main_task():
         print(f"📈 ACWR 負荷比計算: {acwr_data['acwr']} ({acwr_data['status_desc']}) | 急性: {acwr_data['acute_load']} | 慢性: {acwr_data['chronic_load']} | 7日跑量: {mileage_data['run_km_7d']:.2f}km")
 
         # 計算丹尼爾 VDOT 跑力與五大訓練靶心配速
-        vdot_data = calculate_vdot_paces(RUNNER_PB)
+        vdot_data = calculate_vdot_paces(effective_pb)
         vdot_str = format_vdot_paces(vdot_data)
         print(f"🎯 丹尼爾 VDOT 跑力計算: VDOT {vdot_data['vdot']} | E: {vdot_data['e_pace_fast']}~{vdot_data['e_pace_slow']} | M: {vdot_data['m_pace']} | T: {vdot_data['t_pace']}")
 
@@ -229,7 +283,11 @@ def run_main_task():
             print("ℹ️ 今日無生理恢復數據 (手錶未同步或未配戴入睡)，優雅略過此區塊。")
 
         # 4. 取得未來目標賽事 (近三個月/90天)、昨日賽事 (D-1) 與近7日剛完賽賽事 (D-2~D-7)
-        all_races = fetch_upcoming_races(client_garmin, months_ahead=3, days_back=7)
+        extra_edge_races = edge_boot.get("races") if isinstance(edge_boot.get("races"), list) else None
+        if extra_edge_races:
+            all_races = fetch_upcoming_races(client_garmin, months_ahead=3, days_back=7, extra_races=extra_edge_races)
+        else:
+            all_races = fetch_upcoming_races(client_garmin, months_ahead=3, days_back=7)
         yesterday_races = [r for r in all_races if r.get("days_left", 0) == -1]
         recent_races = [r for r in all_races if -7 <= r.get("days_left", 0) <= -2]
         upcoming_races = [r for r in all_races if r.get("days_left", 0) >= 0]
@@ -267,14 +325,15 @@ def run_main_task():
         display_history = history_acts[:ACTIVITIES_COUNT]
         eph_baseline = calculate_eph_baseline(history_acts, days=28, reference_now=local_now)
         eph_baseline_str = format_eph_baseline(eph_baseline)
-        ai_extra_blocks = [eph_baseline_str] if eph_baseline_str else None
+        runner_notes_str = format_runner_notes(edge_boot.get("notes"))
+        ai_extra_blocks = [b for b in (eph_baseline_str, runner_notes_str) if b] or None
 
         display_best = best_model.replace("models/", "") if best_model else "unknown"
         vo2_bg_suffix = ""
         if isinstance(vo2_trend, dict) and vo2_trend.get("latest") is not None:
             d_str = f" ({vo2_trend['delta']:+.1f})" if vo2_trend.get("count", 1) >= 2 else ""
             vo2_bg_suffix = f" | VO2Max {vo2_trend['latest']:.1f}{d_str}"
-        bg_line = f"背景：{RUNNER_BIRTH_YEAR}年生 | PB {RUNNER_PB} | Z2 ≤{effective_z2_max}bpm{vo2_bg_suffix}{fitness_age_suffix}"
+        bg_line = f"背景：{RUNNER_BIRTH_YEAR}年生 | PB {effective_pb} | Z2 ≤{effective_z2_max}bpm{vo2_bg_suffix}{fitness_age_suffix}"
 
         # 若昨日 (D-1) 無任何運動紀錄，自動切換為【昨日休整與今日恢復日報】模式
         if primary_act is None:
@@ -352,6 +411,20 @@ def run_main_task():
                 send_telegram_photo(c_path, caption=c_caption)
                 time.sleep(0.5)
 
+            push_edge_ingest(
+                _build_edge_ingest_payload(
+                    today_date_str=today_date.isoformat(),
+                    vo2_trend=vo2_trend,
+                    fitness_age_data=fitness_age_data,
+                    recovery_metrics=recovery_metrics,
+                    acwr_data=acwr_data,
+                    mileage_data=mileage_data,
+                    ai_full_text=ai_full_text,
+                    ai_advice=ai_advice,
+                    hr_zone_profile_str=hr_zone_profile_str,
+                    eph_baseline_str=eph_baseline_str,
+                )
+            )
             print(f"✅ 今日休整任務完成：{get_local_now()}")
             return
 
@@ -657,6 +730,22 @@ def run_main_task():
             send_telegram_photo(c_path, caption=c_caption)
             time.sleep(0.5)
 
+        push_edge_ingest(
+            _build_edge_ingest_payload(
+                today_date_str=today_date.isoformat(),
+                vo2_trend=vo2_trend,
+                fitness_age_data=fitness_age_data,
+                recovery_metrics=recovery_metrics,
+                acwr_data=acwr_data,
+                mileage_data=mileage_data,
+                ai_full_text=ai_full_text,
+                ai_advice=ai_advice,
+                hr_zone_profile_str=hr_zone_profile_str,
+                eph_baseline_str=eph_baseline_str,
+                primary_act=latest_act,
+                ep_eph_data=ep_eph_data,
+            )
+        )
         print(f"✅ 任務完成：{get_local_now()}")
 
     except Exception as e:
