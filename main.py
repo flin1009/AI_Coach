@@ -153,6 +153,8 @@ def _build_edge_ingest_payload(
         for m in (candidate_models or [])
         if m and str(m).strip()
     ]
+    cleaned_advice = clean_ai_text(ai_advice) if ai_advice else ""
+    cleaned_full_text = clean_ai_text(ai_full_text) if ai_full_text else ""
     return {
         "daily_metrics": {
             "date": today_date_str,
@@ -174,9 +176,9 @@ def _build_edge_ingest_payload(
         },
         "races": get_configured_races_raw(),
         "candidate_models": clean_models,
-        "ai_full_text": ai_full_text,
-        "ai_advice": ai_advice,
-        "ai_advice_summary": ai_advice[:600] if ai_advice else "",
+        "ai_full_text": cleaned_full_text,
+        "ai_advice": cleaned_advice,
+        "ai_advice_summary": cleaned_advice[:600],
         "zones_text": hr_zone_profile_str or "",
         "eph_baseline_text": eph_baseline_str or "",
     }

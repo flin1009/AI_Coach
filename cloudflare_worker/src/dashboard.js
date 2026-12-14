@@ -95,8 +95,8 @@ export function renderDashboardHtml() {
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-bottom: 18px; }
     .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; margin-bottom: 18px; }
     .panel h2 { margin: 0 0 12px; font-size: 1rem; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .chart-box { position: relative; width: 100%; min-height: 210px; }
-    svg.chart { width: 100%; height: 210px; overflow: visible; display: block; }
+    .chart-box { position: relative; width: 100%; min-height: 180px; }
+    svg.chart { width: 100%; aspect-ratio: 540 / 210; height: auto; max-height: 240px; overflow: visible; display: block; }
     .legend { display: flex; gap: 14px; font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; flex-wrap: wrap; }
     .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
     .list { display: flex; flex-direction: column; gap: 10px; }
@@ -274,14 +274,15 @@ export function renderDashboardHtml() {
         el.innerHTML = '<div style="color:#64748b;font-size:0.85rem;padding:64px 0;text-align:center;">尚無足夠時間序列資料</div>';
         return;
       }
-      const W = 540, H = 200, padL = 38, padR = 14, padT = 14, padB = 26;
+      const W = 540, H = 210, padL = 40, padR = 40, padT = 16, padB = 26;
       const plotW = W - padL - padR, plotH = H - padT - padB;
       const xAt = (idx) => validRows.length === 1 ? padL + plotW / 2 : padL + (idx / (validRows.length - 1)) * plotW;
 
       let bandSvg = "";
       let pathsSvg = "";
       let dotsSvg = "";
-      let yLabelMin = "", yLabelMax = "";
+      let yLabelMin = "", yLabelMax = "", yLabelColor = "#94a3b8";
+      let y2LabelMin = "", y2LabelMax = "", y2LabelColor = "#94a3b8";
 
       series.forEach((s, sIdx) => {
         const vals = validRows.map((r) => r[s.key]).filter((v) => v != null).map(Number);
@@ -295,6 +296,7 @@ export function renderDashboardHtml() {
         if (sIdx === 0) {
           yLabelMax = Number(maxV).toFixed(s.decimals ?? 1);
           yLabelMin = Number(minV).toFixed(s.decimals ?? 1);
+          yLabelColor = s.color;
           if (opts.sweetBand) {
             const yTop = Math.max(padT, yAt(opts.sweetBand[1]));
             const yBot = Math.min(padT + plotH, yAt(opts.sweetBand[0]));
@@ -302,6 +304,10 @@ export function renderDashboardHtml() {
               bandSvg = '<rect x="' + padL + '" y="' + yTop.toFixed(1) + '" width="' + plotW + '" height="' + (yBot - yTop).toFixed(1) + '" fill="rgba(34,197,94,0.12)" rx="3"/>';
             }
           }
+        } else if (sIdx === 1) {
+          y2LabelMax = Number(maxV).toFixed(s.decimals ?? 1);
+          y2LabelMin = Number(minV).toFixed(s.decimals ?? 1);
+          y2LabelColor = s.color;
         }
 
         let d = "";
@@ -312,32 +318,47 @@ export function renderDashboardHtml() {
           const y = yAt(val).toFixed(1);
           d += (d === "" ? "M" : "L") + x + "," + y;
           const tipText = r.date + "\\n" + s.label + ": " + Number(val).toFixed(s.decimals ?? 1) + (s.unit || "");
-          dotsSvg += '<circle cx="' + x + '" cy="' + y + '" r="3.6" fill="' + s.color + '" stroke="#0b1120" stroke-width="1.2" data-tip="' + esc(tipText) + '"/>';
+          dotsSvg += '<circle cx="' + x + '" cy="' + y + '" r="4.2" fill="' + s.color + '" stroke="#0b1120" stroke-width="1.3" style="cursor:pointer" data-tip="' + esc(tipText) + '"/>';
         });
         if (d) pathsSvg += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
       });
 
       const firstDate = validRows[0].date.slice(5);
       const lastDate = validRows[validRows.length - 1].date.slice(5);
+      const rightAxisSvg = y2LabelMax
+        ? '<line x1="' + (W - padR) + '" y1="' + padT + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="#334155" stroke-width="1" stroke-dasharray="2,3"/>' +
+          '<text x="' + (W - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="' + y2LabelColor + '" font-size="10">' + esc(y2LabelMax) + '</text>' +
+          '<text x="' + (W - 4) + '" y="' + (padT + plotH) + '" text-anchor="end" fill="' + y2LabelColor + '" font-size="10">' + esc(y2LabelMin) + '</text>'
+        : "";
       el.innerHTML =
-        '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
+        '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' +
         bandSvg +
         '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + plotH) + '" stroke="#334155" stroke-width="1"/>' +
         '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="#334155" stroke-width="1"/>' +
-        '<text x="4" y="' + (padT + 8) + '" fill="#64748b" font-size="10">' + esc(yLabelMax) + '</text>' +
-        '<text x="4" y="' + (padT + plotH) + '" fill="#64748b" font-size="10">' + esc(yLabelMin) + '</text>' +
+        '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="' + yLabelColor + '" font-size="10">' + esc(yLabelMax) + '</text>' +
+        '<text x="' + (padL - 4) + '" y="' + (padT + plotH) + '" text-anchor="end" fill="' + yLabelColor + '" font-size="10">' + esc(yLabelMin) + '</text>' +
+        rightAxisSvg +
         '<text x="' + padL + '" y="' + (H - 6) + '" fill="#64748b" font-size="10">' + esc(firstDate) + '</text>' +
         '<text x="' + (W - padR) + '" y="' + (H - 6) + '" text-anchor="end" fill="#64748b" font-size="10">' + esc(lastDate) + '</text>' +
         pathsSvg + dotsSvg + '</svg>';
 
+      const showDotTip = (c, ev) => {
+        const rect = c.getBoundingClientRect();
+        const cx = (ev && typeof ev.clientX === "number" && ev.clientX > 0) ? ev.clientX : rect.left + rect.width / 2;
+        const cy = (ev && typeof ev.clientY === "number" && ev.clientY > 0) ? ev.clientY : rect.top;
+        tip.textContent = c.getAttribute("data-tip");
+        tip.style.display = "block";
+        tip.style.left = Math.max(8, Math.min(window.innerWidth - 190, cx + 10)) + "px";
+        tip.style.top = Math.max(10, cy - 42) + "px";
+      };
+      if (!window.__aiCoachTipBound) {
+        window.__aiCoachTipBound = true;
+        document.addEventListener("click", () => { tip.style.display = "none"; });
+      }
       el.querySelectorAll("circle[data-tip]").forEach((c) => {
-        c.addEventListener("mouseenter", (ev) => {
-          tip.textContent = c.getAttribute("data-tip");
-          tip.style.display = "block";
-          tip.style.left = Math.min(window.innerWidth - 190, ev.clientX + 12) + "px";
-          tip.style.top = Math.max(10, ev.clientY - 40) + "px";
-        });
+        c.addEventListener("mouseenter", (ev) => showDotTip(c, ev));
         c.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+        c.addEventListener("click", (ev) => { ev.stopPropagation(); showDotTip(c, ev); });
       });
     }
 

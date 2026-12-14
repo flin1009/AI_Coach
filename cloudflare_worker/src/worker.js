@@ -14,7 +14,7 @@ import { renderAuthGateHtml, renderDashboardHtml, renderMagicLoginPostHtml } fro
 
 const TEXT_ENCODER = new TextEncoder();
 const MAX_GPX_BYTES = 5 * 1024 * 1024; // 5 MiB safety cap
-const MAX_GPX_SAMPLE_POINTS = 6000;
+const MAX_GPX_SAMPLE_POINTS = 15000;
 const SESSION_COOKIE_NAME = "ai_coach_session";
 const SESSION_TTL_SEC = 7 * 86400;
 
@@ -196,39 +196,34 @@ function calculateVdotPaces(pbStr) {
 function parseGpxStats(gpxText) {
   const hasTrkpt = /<trkpt\b/i.test(gpxText);
   const tagName = hasTrkpt ? "trkpt" : "rtept";
-  const tagRegex = new RegExp(`<${tagName}\\b([^>]*)>([\\s\\S]*?)<\\/${tagName}>`, "gi");
-  const rawMatches = [];
+  const tagRegex = new RegExp(`<${tagName}\\b([^>]*?)(?:/>|>([\\s\\S]*?)<\\/${tagName}>)`, "gi");
+  const rawPoints = [];
   let match;
   while ((match = tagRegex.exec(gpxText)) !== null) {
-    rawMatches.push([match[1], match[2]]);
-  }
-  if (rawMatches.length < 2) return null;
-
-  const stride = rawMatches.length > MAX_GPX_SAMPLE_POINTS ? Math.ceil(rawMatches.length / MAX_GPX_SAMPLE_POINTS) : 1;
-  const points = [];
-  for (let idx = 0; idx < rawMatches.length; idx += stride) {
-    const [attrs, inner] = rawMatches[idx];
+    const attrs = match[1];
+    const inner = match[2] || "";
     const latM = /\blat=["']([^"']+)["']/i.exec(attrs);
     const lonM = /\blon=["']([^"']+)["']/i.exec(attrs);
     if (!latM || !lonM) continue;
     const lat = Number(latM[1]);
     const lon = Number(lonM[1]);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-    const eleM = /<ele>\s*([^<]+)\s*<\/ele>/i.exec(inner);
+    const eleM = inner ? /<ele>\s*([^<]+)\s*<\/ele>/i.exec(inner) : null;
     const ele = eleM && Number.isFinite(Number(eleM[1])) ? Number(eleM[1]) : null;
-    points.push({ lat, lon, ele });
+    rawPoints.push({ lat, lon, ele });
   }
-  if (stride > 1 && (rawMatches.length - 1) % stride !== 0) {
-    const [attrs, inner] = rawMatches[rawMatches.length - 1];
-    const latM = /\blat=["']([^"']+)["']/i.exec(attrs);
-    const lonM = /\blon=["']([^"']+)["']/i.exec(attrs);
-    if (latM && lonM) {
-      const lat = Number(latM[1]), lon = Number(lonM[1]);
-      if (Number.isFinite(lat) && Number.isFinite(lon)) {
-        const eleM = /<ele>\s*([^<]+)\s*<\/ele>/i.exec(inner);
-        const ele = eleM && Number.isFinite(Number(eleM[1])) ? Number(eleM[1]) : null;
-        points.push({ lat, lon, ele });
-      }
+  if (rawPoints.length < 2) return null;
+
+  const stride = rawPoints.length > MAX_GPX_SAMPLE_POINTS ? Math.ceil(rawPoints.length / MAX_GPX_SAMPLE_POINTS) : 1;
+  const points = [];
+  if (stride === 1) {
+    points.push(...rawPoints);
+  } else {
+    for (let idx = 0; idx < rawPoints.length; idx += stride) {
+      points.push(rawPoints[idx]);
+    }
+    if ((rawPoints.length - 1) % stride !== 0) {
+      points.push(rawPoints[rawPoints.length - 1]);
     }
   }
   if (points.length < 2) return null;
@@ -268,7 +263,7 @@ function parseGpxStats(gpxText) {
   const gainM = Math.round(gainMeters);
   const lossM = Math.round(lossMeters);
   const ep = Math.round((distKm + gainM / 100) * 10) / 10;
-  return { points: rawMatches.length, distKm, gainM, lossM, ep };
+  return { points: rawPoints.length, distKm, gainM, lossM, ep };
 }
 
 async function sendTelegramMessage(env, chatId, text, options = {}) {
@@ -340,7 +335,9 @@ async function upsertRaceInD1(env, { race_date, title, distance_km = null, eleva
     const needsDist =
       distance_km != null &&
       (source === "repo" ? existing.distance_km == null : existing.distance_km !== distance_km);
-    const needsGain = elevation_gain_m != null && existing.elevation_gain_m !== elevation_gain_m;
+    const needsGain =
+      elevation_gain_m != null &&
+      (source === "repo" ? existing.elevation_gain_m == null : existing.elevation_gain_m !== elevation_gain_m);
     if (needsDist || needsGain) {
       await env.COACH_DB.prepare(
         "UPDATE races SET distance_km = COALESCE(?1, distance_km), elevation_gain_m = COALESCE(?2, elevation_gain_m), updated_at = ?3 WHERE id = ?4"
@@ -589,24 +586,28 @@ async function askGeminiWithContext(env, userQuestion) {
 
   const models = await resolveGeminiModels(env, geminiKey, latestCtx.candidate_models);
   for (const model of models) {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: `${systemPrompt}\n\n跑者提問：${userQuestion}` }] }],
-        }),
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: `${systemPrompt}\n\n跑者提問：${userQuestion}` }] }],
+          }),
+        }
+      );
+      if (!resp.ok) {
+        const errSnippet = await resp.text().catch(() => "");
+        console.error("Gemini ask error:", model, resp.status, errSnippet.slice(0, 200));
+        continue;
       }
-    );
-    if (!resp.ok) {
-      const errSnippet = await resp.text().catch(() => "");
-      console.error("Gemini ask error:", model, resp.status, errSnippet.slice(0, 200));
-      continue;
+      const data = await resp.json();
+      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (reply) return cleanAiText(reply);
+    } catch (err) {
+      console.error("Gemini ask network/parse error:", model, err);
     }
-    const data = await resp.json();
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (reply) return cleanAiText(reply);
   }
   return "⚠️ Gemini 暫時繁忙或連線異常，請稍後再試一次。";
 }
@@ -721,13 +722,21 @@ async function handleTelegramUpdate(update, env, origin = "") {
     const fileInfoResp = await fetch(
       `https://api.telegram.org/bot${tgToken}/getFile?file_id=${encodeURIComponent(msg.document.file_id)}`
     );
-    const fileInfo = await fileInfoResp.json();
+    if (!fileInfoResp.ok) {
+      await sendTelegramMessage(env, chatId, `⚠️ 無法向 Telegram 查詢 GPX 檔案資訊 (HTTP ${fileInfoResp.status})。`);
+      return;
+    }
+    const fileInfo = await fileInfoResp.json().catch(() => ({}));
     const filePath = fileInfo?.result?.file_path;
     if (!filePath) {
       await sendTelegramMessage(env, chatId, "⚠️ 無法取得 Telegram GPX 檔案連結。");
       return;
     }
     const gpxResp = await fetch(`https://api.telegram.org/file/bot${tgToken}/${filePath}`);
+    if (!gpxResp.ok) {
+      await sendTelegramMessage(env, chatId, `⚠️ 下載 Telegram GPX 檔案失敗 (HTTP ${gpxResp.status})。`);
+      return;
+    }
     const gpxText = await gpxResp.text();
     const stats = parseGpxStats(gpxText);
     if (!stats) {
@@ -905,8 +914,12 @@ async function handleTelegramUpdate(update, env, origin = "") {
     return;
   }
 
-  const predictMatch = cmd === "/predict" ? /^(\d+(?:\.\d+)?)(?:\s+(\d+(?:\.\d+)?))?/.exec(cmdArg) : null;
-  if (predictMatch) {
+  if (cmd === "/predict") {
+    const predictMatch = /^(\d+(?:\.\d+)?)\s*(?:km)?(?:\s+\+?(\d+(?:\.\d+)?)\s*m?)?$/i.exec(cmdArg);
+    if (!predictMatch || Number(predictMatch[1]) <= 0) {
+      await sendTelegramMessage(env, chatId, "⚠️ 格式請用：/predict 距離km [爬升m]，例如 /predict 42.2 1200");
+      return;
+    }
     const distKm = Number(predictMatch[1]);
     const gainM = predictMatch[2] ? Number(predictMatch[2]) : 0;
     const ep = Math.round((distKm + gainM / 100) * 10) / 10;
@@ -1120,6 +1133,12 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/dashboard")) {
+      if (request.method !== "GET") {
+        const reqOrigin = request.headers.get("origin");
+        if (reqOrigin && reqOrigin !== url.origin) {
+          return jsonResponse({ ok: false, error: "Forbidden origin" }, 403);
+        }
+      }
       if (url.pathname === "/api/dashboard/logout" && request.method === "POST") {
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
@@ -1131,12 +1150,6 @@ export default {
       }
       if (!(await isDashboardAuthorized(request, env))) {
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
-      }
-      if (request.method !== "GET") {
-        const reqOrigin = request.headers.get("origin");
-        if (reqOrigin && reqOrigin !== url.origin) {
-          return jsonResponse({ ok: false, error: "Forbidden origin" }, 403);
-        }
       }
 
       if (url.pathname === "/api/dashboard" && request.method === "GET") {

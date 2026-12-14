@@ -1635,13 +1635,16 @@ class TestMainFlow(unittest.TestCase):
             recovery_metrics=None,
             acwr_data={"acwr": 1.1},
             mileage_data={"run_km_7d": 30.0, "run_km_28d_weekly_avg": 25.0},
-            ai_full_text="ctx",
-            ai_advice="adv",
+            ai_full_text="## ctx A$\\to$B",
+            ai_advice="**adv** 1$\\rightarrow$2",
             hr_zone_profile_str="",
             eph_baseline_str="",
             candidate_models=["models/gemini-4-hydrogen", "models/gemini-3.0-flash"],
         )
         self.assertEqual(payload["candidate_models"], ["gemini-4-hydrogen", "gemini-3.0-flash"])
+        self.assertEqual(payload["ai_advice"], "adv 1→2")
+        self.assertEqual(payload["ai_advice_summary"], "adv 1→2")
+        self.assertEqual(payload["ai_full_text"], "ctx A→B")
 
         # 驗證主觀筆記格式化
         notes_str = utils.format_runner_notes([
