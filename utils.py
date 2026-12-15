@@ -1345,18 +1345,23 @@ def calculate_weekly_digest(activities, recent_metrics=None, reference_now=None)
     cur_km = round(cur["run_m"] / 1000.0, 2)
     prev_km = round(prev["run_m"] / 1000.0, 2)
     wow_pct = round(((cur_km - prev_km) / prev_km) * 100.0, 1) if prev_km > 0 else None
+    start_date = cut_7.date().isoformat()
+    end_date = (today_start - datetime.timedelta(days=1)).date().isoformat()
 
     def _avg_metric(key, digits=0):
-        vals = [
-            float(r[key])
-            for r in (recent_metrics or [])
-            if isinstance(r, dict) and r.get(key) is not None
-        ]
+        vals = []
+        for r in (recent_metrics or []):
+            if not isinstance(r, dict) or r.get(key) is None:
+                continue
+            r_date = str(r.get("date") or "")[:10]
+            if r_date and not (start_date <= r_date <= end_date):
+                continue
+            vals.append(float(r[key]))
         return round(sum(vals) / len(vals), digits) if vals else None
 
     return {
-        "start_date": cut_7.date().isoformat(),
-        "end_date": (today_start - datetime.timedelta(days=1)).date().isoformat(),
+        "start_date": start_date,
+        "end_date": end_date,
         "run_km": cur_km,
         "prev_run_km": prev_km,
         "wow_pct": wow_pct,

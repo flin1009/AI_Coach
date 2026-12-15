@@ -1806,8 +1806,10 @@ class TestMainFlow(unittest.TestCase):
             {"activityId": 4, "startTimeLocal": "2026-12-04 06:00:00", "activityType": {"typeKey": "running"}, "distance": 20000, "duration": 7200, "elevationGain": 100, "activityTrainingLoad": 200},
         ]
         recent_metrics = [
+            {"date": "2026-12-14", "hrv": 99, "rhr": 40, "sleep_score": 99, "body_battery_wake": 99},  # 本日 (應排除)
             {"date": "2026-12-13", "hrv": 52, "rhr": 50, "sleep_score": 82, "body_battery_wake": 78},
             {"date": "2026-12-12", "hrv": 56, "rhr": 48, "sleep_score": 86, "body_battery_wake": 84},
+            {"date": "2026-12-06", "hrv": 10, "rhr": 70, "sleep_score": 10, "body_battery_wake": 10},  # 超過7日 (應排除)
         ]
         digest = utils.calculate_weekly_digest(activities, recent_metrics=recent_metrics, reference_now=ref_now)
         self.assertIsNotNone(digest)

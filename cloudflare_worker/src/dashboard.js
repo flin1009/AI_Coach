@@ -231,11 +231,14 @@ export function renderDashboardHtml() {
         <h2><span>🏆 目標賽事行事曆</span><span class="badge" id="racesCountBadge">0 場</span></h2>
         <div class="list" id="racesList"></div>
         <form class="inline" id="raceForm">
+          <input type="hidden" name="orig_race_date" value="" />
+          <input type="hidden" name="orig_title" value="" />
           <input type="date" name="race_date" required />
           <input type="text" name="title" placeholder="賽事名稱" required />
           <input type="number" name="distance_km" step="0.1" min="0.1" placeholder="距離 (km)" />
           <input type="number" name="elevation_gain_m" step="1" min="0" placeholder="爬升 (m，選填)" />
-          <button type="submit" class="primary">新增／更新賽事</button>
+          <button type="submit" class="primary" id="raceSubmitBtn">新增／更新賽事</button>
+          <button type="button" id="raceCancelEditBtn" style="display:none;">取消編輯</button>
         </form>
       </div>
 
@@ -348,7 +351,8 @@ export function renderDashboardHtml() {
       let yLabelMin = "", yLabelMax = "", yLabelColor = "#94a3b8";
       let y2LabelMin = "", y2LabelMax = "", y2LabelColor = "#94a3b8";
 
-      activeSeries.forEach((s, sIdx) => {
+      let axisSlot = 0;
+      activeSeries.forEach((s) => {
         const vals = validRows.map((r) => r[s.key]).filter((v) => v != null).map(Number);
         if (vals.length === 0) return;
         let minV = s.min != null ? s.min : Math.min(...vals);
@@ -357,7 +361,7 @@ export function renderDashboardHtml() {
         else { const pad = (maxV - minV) * 0.12; if (s.min == null) minV -= pad; if (s.max == null) maxV += pad; }
         const yAt = (v) => padT + plotH - ((Number(v) - minV) / (maxV - minV)) * plotH;
 
-        if (sIdx === 0) {
+        if (axisSlot === 0) {
           yLabelMax = Number(maxV).toFixed(s.decimals ?? 1);
           yLabelMin = Number(minV).toFixed(s.decimals ?? 1);
           yLabelColor = s.color;
@@ -368,11 +372,12 @@ export function renderDashboardHtml() {
               bandSvg = '<rect x="' + padL + '" y="' + yTop.toFixed(1) + '" width="' + plotW + '" height="' + (yBot - yTop).toFixed(1) + '" fill="rgba(34,197,94,0.12)" rx="3"/>';
             }
           }
-        } else if (sIdx === 1) {
+        } else if (axisSlot === 1) {
           y2LabelMax = Number(maxV).toFixed(s.decimals ?? 1);
           y2LabelMin = Number(minV).toFixed(s.decimals ?? 1);
           y2LabelColor = s.color;
         }
+        axisSlot += 1;
         if (opts.refLine && opts.refLine.key === s.key && opts.refLine.value != null) {
           const ry = yAt(opts.refLine.value);
           if (ry >= padT && ry <= padT + plotH) {
@@ -511,16 +516,18 @@ export function renderDashboardHtml() {
         { label: "目前基準 PB", val: esc(pbRaw || "預設環境"), sub: d.eph_avg ? "山路均 " + fmtNum(d.eph_avg, 1, " EPH") : "尚未累積山路" },
       ].map((k) => '<div class="kpi"><div class="label">' + k.label + '</div><div class="val">' + k.val + '</div><div class="sub">' + k.sub + '</div></div>').join("");
 
-      const acwr = Number(latest.acwr);
+      const acwrRaw = latest.acwr;
+      const acwr = acwrRaw != null ? Number(acwrRaw) : NaN;
       const acwrBadge = $("acwrBadge");
       if (Number.isFinite(acwr)) {
         acwrBadge.textContent = acwr >= 0.8 && acwr <= 1.3 ? "甜點區 " + acwr.toFixed(2) : acwr > 1.3 ? "高負荷 " + acwr.toFixed(2) : "減量 " + acwr.toFixed(2);
         acwrBadge.className = "badge " + (acwr > 1.3 ? "hot" : acwr >= 0.8 ? "ok" : "warn");
       } else {
         acwrBadge.textContent = "-";
+        acwrBadge.className = "badge";
       }
       $("vo2RangeBadge").textContent = metrics.length + " 筆";
-      $("sleepBadge").textContent = hist.avg_bb_wake_90d ? "均電量 " + hist.avg_bb_wake_90d + "%" : (latest.sleep_score != null ? "分數 " + latest.sleep_score : "-");
+      $("sleepBadge").textContent = hist.avg_bb_wake_90d != null ? "均電量 " + hist.avg_bb_wake_90d + "%" : (latest.sleep_score != null ? "分數 " + latest.sleep_score : "-");
       $("ephBadge").textContent = d.eph_avg ? "均 " + Number(d.eph_avg).toFixed(1) + " EPH" : "無紀錄";
 
       renderChartPanel("physioChart", "physioLegend", metrics, [
@@ -639,24 +646,39 @@ export function renderDashboardHtml() {
       location.reload();
     });
 
+    function resetRaceForm() {
+      const f = $("raceForm");
+      f.reset();
+      f.querySelector('input[name="orig_race_date"]').value = "";
+      f.querySelector('input[name="orig_title"]').value = "";
+      $("raceSubmitBtn").textContent = "新增／更新賽事";
+      $("raceCancelEditBtn").style.display = "none";
+    }
+
     $("raceForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const origDate = String(fd.get("orig_race_date") || "").trim();
+      const origTitle = String(fd.get("orig_title") || "").trim();
       const body = {
+        orig_race_date: origDate || null,
+        orig_title: origTitle || null,
         race_date: fd.get("race_date"),
         title: fd.get("title"),
-        distance_km: fd.get("distance_km") ? Number(fd.get("distance_km")) : null,
-        elevation_gain_m: fd.get("elevation_gain_m") ? Number(fd.get("elevation_gain_m")) : null,
+        distance_km: fd.get("distance_km") !== "" ? Number(fd.get("distance_km")) : null,
+        elevation_gain_m: fd.get("elevation_gain_m") !== "" ? Number(fd.get("elevation_gain_m")) : null,
       };
       try {
         await apiFetch("/api/dashboard/races", { method: "POST", body: JSON.stringify(body) });
-        e.target.reset();
+        resetRaceForm();
         await loadDashboard();
-        setStatus("✅ 賽事已儲存並同步雲端。");
+        setStatus(origDate ? "✅ 賽事已更新並同步雲端。" : "✅ 賽事已儲存並同步雲端。");
       } catch (err) {
         setStatus("儲存賽事失敗：" + err.message, true);
       }
     });
+
+    $("raceCancelEditBtn").addEventListener("click", resetRaceForm);
 
     $("noteForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -735,17 +757,24 @@ export function renderDashboardHtml() {
       const rows = state.data?.metrics || [];
       if (rows.length === 0) { setStatus("尚無紀錄可匯出。", true); return; }
       const cols = ["date", "vo2max", "fitness_age", "rhr", "hrv", "hrv_status", "sleep_score", "sleep_hours", "spo2_avg", "body_battery_wake", "stress_avg", "acwr", "run_km_7d", "run_km_28d_avg", "primary_title", "primary_dist_km", "primary_ep", "primary_eph"];
+      const csvSafe = (val) => {
+        let s = String(val ?? "");
+        if (/^[=+\\-@\\t\\r]/.test(s) && !/^-?\\d+(?:\\.\\d+)?$/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
       const csvLines = [cols.join(",")];
       for (const r of rows) {
-        csvLines.push(cols.map((c) => '"' + String(r[c] ?? "").replace(/"/g, '""') + '"').join(","));
+        csvLines.push(cols.map((c) => csvSafe(r[c])).join(","));
       }
       const blob = new Blob(["\\uFEFF" + csvLines.join("\\n")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = "ai_coach_metrics_" + new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10) + ".csv";
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       setStatus("⬇️ 已匯出 " + rows.length + " 天訓練與恢復 CSV。");
     });
 
@@ -775,12 +804,16 @@ export function renderDashboardHtml() {
       const editRace = e.target.closest(".edit-race");
       if (editRace) {
         const f = $("raceForm");
+        f.querySelector('input[name="orig_race_date"]').value = editRace.dataset.date || "";
+        f.querySelector('input[name="orig_title"]').value = editRace.dataset.title || "";
         f.querySelector('input[name="race_date"]').value = editRace.dataset.date || "";
         f.querySelector('input[name="title"]').value = editRace.dataset.title || "";
         f.querySelector('input[name="distance_km"]').value = editRace.dataset.dist || "";
         f.querySelector('input[name="elevation_gain_m"]').value = editRace.dataset.gain || "";
+        $("raceSubmitBtn").textContent = "更新賽事";
+        $("raceCancelEditBtn").style.display = "inline-block";
         f.scrollIntoView({ behavior: "smooth", block: "center" });
-        setStatus("✏️ 已帶入賽事資訊，修改距離或爬升後按「新增／更新賽事」即可覆蓋。");
+        setStatus("✏️ 已帶入賽事資訊，修改完成後按「更新賽事」即可原地更新。");
         return;
       }
       const editNote = e.target.closest(".edit-note");

@@ -644,12 +644,15 @@ async function buildWeeklyDigestText(env) {
     return "ℹ️ 尚無雲端歷史紀錄可供彙整週報，待日報累積後即可使用 /weekly。";
   }
   const curRows = rows.filter((r) => r.date >= cutoff7);
+  if (curRows.length === 0) {
+    return "ℹ️ 近 7 日尚無雲端歸檔紀錄可供彙整週報（待日報累積後即可使用 /weekly）。";
+  }
   const prevRows = rows.filter((r) => r.date < cutoff7);
   const avg = (list, key, digits = 1) => {
     const vals = list.map((r) => r[key]).filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
     return vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(digits) : "-";
   };
-  const latestKm7 = curRows[0]?.run_km_7d ?? rows[0]?.run_km_7d;
+  const latestKm7 = curRows[0]?.run_km_7d;
   const prevKm7 = prevRows[0]?.run_km_7d;
   let kmDiffStr = "";
   if (latestKm7 != null && prevKm7 != null && Number(prevKm7) > 0) {
@@ -657,10 +660,10 @@ async function buildWeeklyDigestText(env) {
     const warn = pct > 10 ? " ⚠️ 增幅 >10%" : "";
     kmDiffStr = ` (較前週 ${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%${warn})`;
   }
-  const peakEp = Math.max(0, ...curRows.map((r) => Number(r.primary_ep || 0)));
+  const peakEp = Math.max(0, ...curRows.map((r) => Number(r.primary_ep) || 0));
   const ephVals = curRows.map((r) => r.primary_eph).filter((v) => v != null).map(Number);
   const lines = [
-    `📅 【近 7 日雲端週訓總結】(${curRows[curRows.length - 1]?.date || rows[rows.length - 1].date} ~ ${curRows[0]?.date || rows[0].date}，歸檔 ${curRows.length} 天)`,
+    `📅 【近 7 日雲端週訓總結】(${curRows[curRows.length - 1].date} ~ ${curRows[0].date}，歸檔 ${curRows.length} 天)`,
     `• 7 日跑量：${latestKm7 != null ? Number(latestKm7).toFixed(1) + " km" : "-"}${kmDiffStr} | 最新 ACWR：${curRows[0]?.acwr ?? "-"}`,
     `• 生理恢復均值：HRV ${avg(curRows, "hrv", 0)}ms | RHR ${avg(curRows, "rhr", 0)}bpm | 起床電量 ${avg(curRows, "body_battery_wake", 0)}% | 壓力 ${avg(curRows, "stress_avg", 0)}`,
     `• 睡眠均值：分數 ${avg(curRows, "sleep_score", 0)} | 時數 ${avg(curRows, "sleep_hours", 1)}h`,
@@ -674,7 +677,7 @@ async function buildWeeklyDigestText(env) {
 async function generateRaceStrategyText(env, raceSelector = "") {
   const today = getTaipeiDateStr(0);
   const cleanSel = String(raceSelector || "").trim();
-  const [racesRes, avgRow, pbRow, notesRes] = await Promise.all([
+  const [racesRes, avgRow, pbRow, notesRes, latestRow] = await Promise.all([
     env.COACH_DB.prepare(
       "SELECT race_date, title, distance_km, elevation_gain_m FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC LIMIT 20"
     )
@@ -687,8 +690,11 @@ async function generateRaceStrategyText(env, raceSelector = "") {
     env.COACH_DB.prepare(
       "SELECT note_date, until_date, note_type, content FROM runner_notes WHERE COALESCE(until_date, note_date) >= ?1 ORDER BY note_date ASC LIMIT 8"
     )
-      .bind(today)
+      .bind(getTaipeiDateStr(-2))
       .all(),
+    env.COACH_DB.prepare(
+      "SELECT date, hrv, rhr, sleep_score, body_battery_wake, acwr FROM daily_metrics ORDER BY date DESC LIMIT 1"
+    ).first(),
   ]);
   const races = racesRes.results || [];
   if (races.length === 0) {
@@ -719,6 +725,10 @@ async function generateRaceStrategyText(env, raceSelector = "") {
     .map((n) => `- [${n.note_type}] ${n.note_date}: ${n.content}`)
     .join("\n");
 
+  const readinessLine = latestRow
+    ? `【目前恢復與負荷 (${latestRow.date})】ACWR ${latestRow.acwr ?? "-"} | HRV ${latestRow.hrv ?? "-"}ms | RHR ${latestRow.rhr ?? "-"}bpm | 睡眠 ${latestRow.sleep_score ?? "-"} | 電量 ${latestRow.body_battery_wake ?? "-"}%`
+    : "";
+
   const prompt = [
     `你是跑者的專屬馬拉松與百 K 超馬賽事策略師（今日台灣時間 ${today}）。`,
     "請根據下方目標賽事條件與跑者最新生理／跑力基準，直接產出一份高密度、可實戰執行的純文字繁體中文策略（嚴禁 ** 粗體、### 或 LaTeX，條列請用 •）：",
@@ -726,6 +736,7 @@ async function generateRaceStrategyText(env, raceSelector = "") {
     `【賽道規格】距離：${distKm != null ? distKm + " km" : "未填"} | 總爬升：+${Math.round(gainM)} m${ep ? " | 耗力指數 " + ep + " EP" : ""}`,
     baseEph ? `【山路實測基準】近 ${avgRow.cnt} 場平均 ${baseEph.toFixed(1)} EPH${estTime ? " → 推估完賽約 " + estTime : ""}` : "【山路實測基準】尚無足夠 EPH 紀錄",
     `【全馬基準 PB】${pbStr}${vdot ? ` (VDOT ${vdot.vdot} | E ${vdot.e_fast}~${vdot.e_slow} | M ${vdot.m})` : ""}`,
+    readinessLine,
     latestCtx.zones_text ? `\n${latestCtx.zones_text}` : "",
     notesText ? `\n【近期跑者筆記與限制】\n${notesText}` : "",
     "\n請依序給出 4 段精簡指引：\n1. ⏱️ 目標完賽時間與分段配速策略（前半程控速、爬坡與後半程抗掉速）\n2. 💓 心率與強度天花板（對齊手錶 LTHR / Z2 邊界）\n3. 💧 每小時補水、補鈉（電解質）與碳水攝取節奏\n4. 🎒 賽前減量（Taper）與關鍵檢查重點",
@@ -1326,15 +1337,51 @@ export default {
         const body = await request.json().catch(() => ({}));
         const raceDate = String(body.race_date || "").slice(0, 10);
         const title = String(body.title || "").trim();
+        const origDate = body.orig_race_date ? String(body.orig_race_date).slice(0, 10) : null;
+        const origTitle = body.orig_title ? String(body.orig_title).trim() : null;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(raceDate) || !title) {
           return jsonResponse({ ok: false, error: "請提供有效 YYYY-MM-DD 日期與賽事名稱" }, 400);
         }
-        const distKm = body.distance_km != null && Number.isFinite(Number(body.distance_km)) && Number(body.distance_km) > 0
+        const distKm = body.distance_km != null && body.distance_km !== "" && Number.isFinite(Number(body.distance_km)) && Number(body.distance_km) > 0
           ? Math.round(Number(body.distance_km) * 10) / 10
           : null;
-        const gainM = body.elevation_gain_m != null && Number.isFinite(Number(body.elevation_gain_m)) && Number(body.elevation_gain_m) >= 0
+        const gainM = body.elevation_gain_m != null && body.elevation_gain_m !== "" && Number.isFinite(Number(body.elevation_gain_m)) && Number(body.elevation_gain_m) >= 0
           ? Math.round(Number(body.elevation_gain_m))
           : null;
+        if (origDate && origTitle) {
+          const origRow = await env.COACH_DB.prepare(
+            "SELECT id FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2)) AND deleted = 0"
+          )
+            .bind(origDate, origTitle)
+            .first();
+          if (!origRow) {
+            return jsonResponse({ ok: false, error: "找不到要更新的賽事（可能已被刪除）" }, 404);
+          }
+          const sameIdentity = origDate === raceDate && origTitle.toLowerCase() === title.toLowerCase();
+          if (!sameIdentity) {
+            const clash = await env.COACH_DB.prepare(
+              "SELECT id FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2)) AND deleted = 0"
+            )
+              .bind(raceDate, title)
+              .first();
+            if (clash) {
+              return jsonResponse({ ok: false, error: "目標日期與名稱已有另一筆進行中賽事" }, 409);
+            }
+          }
+          if (!(origDate === raceDate && origTitle === title)) {
+            await env.COACH_DB.prepare(
+              "DELETE FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2)) AND deleted = 1"
+            )
+              .bind(raceDate, title)
+              .run();
+          }
+          await env.COACH_DB.prepare(
+            "UPDATE races SET race_date = ?1, title = ?2, distance_km = ?3, elevation_gain_m = ?4, source = 'dashboard', updated_at = ?5 WHERE id = ?6"
+          )
+            .bind(raceDate, title, distKm, gainM, new Date().toISOString(), origRow.id)
+            .run();
+          return jsonResponse({ ok: true, result: { status: "updated", race_date: raceDate, title, distance_km: distKm, elevation_gain_m: gainM } });
+        }
         const res = await upsertRaceInD1(env, {
           race_date: raceDate,
           title,
@@ -1374,11 +1421,14 @@ export default {
           ? untilRaw
           : (noteType === "note" && noteDate === getTaipeiDateStr(0) ? getTaipeiDateStr(1) : noteDate);
         if (noteId != null && Number.isInteger(noteId) && noteId > 0) {
-          await env.COACH_DB.prepare(
+          const info = await env.COACH_DB.prepare(
             "UPDATE runner_notes SET note_date = ?1, until_date = ?2, note_type = ?3, content = ?4 WHERE id = ?5"
           )
             .bind(noteDate, untilDate, noteType, content, noteId)
             .run();
+          if ((info?.meta?.changes || 0) === 0) {
+            return jsonResponse({ ok: false, error: "找不到要編輯的筆記（可能已被刪除）" }, 404);
+          }
         } else {
           await env.COACH_DB.prepare(
             "INSERT INTO runner_notes (note_date, until_date, note_type, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5)"
