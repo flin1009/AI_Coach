@@ -142,7 +142,7 @@ function createMockDb(initialRaces = []) {
     }
 
     if (norm.startsWith("INSERT INTO runner_notes")) {
-      const [nd, ud, nt, content, cAt] = params;
+      const [nd, ud, nt, content, cAt] = params.length === 4 ? [params[0], params[1], "note", params[2], params[3]] : params;
       notes.push({ id: notes.length + 1, note_date: nd, until_date: ud, note_type: nt, content, created_at: cAt });
       return { meta: { changes: 1 } };
     }
