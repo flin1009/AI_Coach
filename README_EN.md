@@ -253,24 +253,37 @@ $$
 AI_Coach/
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml               # Automated unit test CI on push / PR
+│       ├── ci.yml               # Automated Python & Worker JS unit test CI on push / PR
+│       ├── deploy_worker.yml    # Automated Cloudflare Worker validation & Wrangler deploy
 │       ├── daily_task.yml       # GitHub Actions daily schedule & CI/CD environment
-│       ├── test_calendar.yml    # Manual workflow for testing race calendar integration
-│       └── cleanup_runs.yml     # One-click workflow to delete all Actions run history
+│       ├── test_calendar.yml    # Legacy credential-based calendar diagnostic workflow
+│       └── cleanup_runs.yml     # Prunes old Actions runs (retains last 30 days & >= 10 runs)
 ├── docs/                        # GitHub Pages bilingual official showcase website
 │   ├── assets/                  # High-resolution architecture diagram & telemetry charts
 │   ├── index.html               # Traditional Chinese website (Tailwind CSS + live calculators)
 │   └── en.html                  # English website (Tailwind CSS + live running lab)
 ├── cloudflare_worker/           # Cloudflare Workers + D1 + KV two-way coach & web cockpit
 │   ├── schema.sql               # D1 SQLite schema (daily_metrics, races, runner_notes, runner_settings)
+│   ├── wrangler.jsonc           # Wrangler deploy & observability configuration
+│   ├── wrangler.example.jsonc   # Template for forks (placeholder D1/KV IDs)
+│   ├── tests/worker.test.mjs    # Node built-in test runner suite (incl. shared VDOT/clean vectors)
 │   └── src/
-│       ├── worker.js            # Telegram webhook, ingest/bootstrap API, GPX parser & auth router
-│       └── dashboard.js         # Private training cockpit UI (zero-CDN dark theme + SVG charts)
+│       ├── worker.js            # Edge Worker router (/health, /api/ingest, /api/bootstrap, /tg/webhook)
+│       ├── dashboard.js         # Private training cockpit UI (zero-CDN dark theme + SVG charts)
+│       ├── lib/                 # db.js, gemini.js (multi-turn memory/strategy), telegram.js, utils.js
+│       └── routes/              # dashboard_api.js (Magic Link auth & cockpit REST endpoints)
+├── scripts/
+│   └── legacy/
+│       └── test_garmin_calendar.py # [Archived] Legacy credential-based calendar diagnostic script
 ├── tests/
+│   ├── shared_vectors.json      # Shared Python & Worker formula validation vectors
+│   ├── test_shared_vectors.py   # Shared vectors & previous-advice formatting tests
 │   └── test_ai_coach.py         # Offline unit test suite (mocked Garmin/AI/Weather/Charts/Edge)
 ├── requirements.txt             # Pinned compatible Python dependencies
 ├── config.py                    # Manages Secrets environment variables & runner settings
-├── utils.py                     # VDOT math, decoupling %, race countdown, ACWR, EP/EPH & notes formatting
+├── metrics_utils.py             # VDOT, decoupling %, ACWR, EP/EPH, alerts & weekly digest math
+├── format_utils.py              # Telegram report, lap, recovery & AI text formatters
+├── utils.py                     # Backward-compatible facade re-exporting metrics & formatters
 ├── edge_service.py              # Cloudflare Edge Worker /api/bootstrap & /api/ingest sync client
 ├── weather_service.py           # Open-Meteo API historical weather ingestion module
 ├── chart_service.py             # Professional Matplotlib dark-themed telemetry visualization
@@ -278,9 +291,8 @@ AI_Coach/
 ├── garmin_service.py            # Garmin Personal API Key auth, .FIT parsing, recovery/sleep & races
 ├── ai_service.py                # Gemini AI dynamic scanner, failover & periodized coaching
 ├── main.py                      # Main orchestration engine (GitHub Actions entry point)
-├── races.json                   # Target races config file (read by Personal API mode)
+├── races.json                   # Target races config file (standalone mode / initial D1 seed)
 ├── races.example.json           # Example target races config file
-├── test_garmin_calendar.py      # Diagnostic script for local/cloud calendar verification
 ├── .gitignore                   # Git exclusion rules
 ├── README.md                    # Traditional Chinese documentation
 └── README_EN.md                 # English documentation (this file)

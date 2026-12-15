@@ -204,9 +204,9 @@ export function renderDashboardHtml() {
 
     <section class="grid-2">
       <div class="panel">
-        <h2><span>💬 向 AI 教練即時提問</span><span class="badge">Live Context</span></h2>
+        <h2><span>💬 向 AI 教練即時提問</span><button type="button" id="askClearBtn" class="ghost">清除記憶</button></h2>
         <div class="qa-box" id="qaHistory">
-          <div class="qa-msg qa-a">👋 我已載入最新訓練遙測、雲端賽事與近期筆記，可直接問我今天配速怎麼調整或週期規劃！</div>
+          <div class="qa-msg qa-a">👋 我已載入最新訓練遙測、雲端賽事與近期筆記，支援連續追問（保留近期對話脈絡）！</div>
         </div>
         <form class="inline" id="askForm" style="grid-template-columns: 1fr auto; margin-top: 6px;">
           <input type="text" id="askInput" placeholder="例如：明天間歇該跑幾趟？或 159甲百K前一個月怎麼減量？" maxlength="800" required />
@@ -726,6 +726,15 @@ export function renderDashboardHtml() {
         setStatus("✅ 雲端全馬 PB 已更新為 " + res.runner_pb + "（VDOT " + res.vdot.vdot + "）");
       } catch (err) {
         setStatus("更新 PB 失敗：" + err.message, true);
+      }
+    });
+
+    $("askClearBtn").addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/dashboard/ask", { method: "POST", body: JSON.stringify({ clear: true }) });
+        $("qaHistory").innerHTML = '<div class="qa-msg qa-a">🧹 已清除近期多輪對話記憶，請輸入新問題。</div>';
+      } catch (err) {
+        setStatus("清除記憶失敗：" + err.message, true);
       }
     });
 

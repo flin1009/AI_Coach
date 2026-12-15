@@ -1,3 +1,11 @@
+"""
+[LEGACY / ARCHIVED] Garmin 舊版帳號密碼行事曆與預定課表診斷腳本。
+
+目前系統主力已切換為 Garmin Personal API Key（不開放行事曆端點）搭配
+races.json 與 Cloudflare D1 賽事管理；此腳本僅保留供舊版 GARMIN_EMAIL/GARMIN_PWD
+相容環境手動診斷使用。
+"""
+
 import os
 import sys
 import getpass

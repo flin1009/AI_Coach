@@ -48,6 +48,7 @@ from utils import (
     calculate_eph_baseline,
     format_eph_baseline,
     format_runner_notes,
+    format_previous_advice,
     format_cloud_history_summary,
     evaluate_recovery_alerts,
     format_recovery_alerts,
@@ -354,6 +355,7 @@ def run_main_task():
         eph_baseline = calculate_eph_baseline(history_acts, days=28, reference_now=local_now)
         eph_baseline_str = format_eph_baseline(eph_baseline)
         runner_notes_str = format_runner_notes(edge_boot.get("notes"))
+        prev_advice_str = format_previous_advice(edge_boot.get("previous_advice"))
         cloud_history_str = format_cloud_history_summary(edge_boot.get("history_summary"))
         recent_edge_metrics = edge_boot.get("recent_metrics") if isinstance(edge_boot.get("recent_metrics"), list) else []
         alert_str = format_recovery_alerts(
@@ -369,7 +371,7 @@ def run_main_task():
             weekly_digest_str = format_weekly_digest(
                 calculate_weekly_digest(activity_pool, recent_metrics=recent_edge_metrics, reference_now=local_now)
             )
-        ai_extra_blocks = [b for b in (eph_baseline_str, cloud_history_str, runner_notes_str) if b] or None
+        ai_extra_blocks = [b for b in (eph_baseline_str, cloud_history_str, runner_notes_str, prev_advice_str) if b] or None
         advice_kwargs = {}
         if hr_zone_profile and hr_zone_profile.get("zone2_max_hr"):
             advice_kwargs["zone2_max_hr"] = effective_z2_max

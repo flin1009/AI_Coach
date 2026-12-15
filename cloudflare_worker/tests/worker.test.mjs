@@ -1,12 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import nodeCrypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
 import worker from "../src/worker.js";
 import {
   renderAuthGateHtml,
   renderDashboardHtml,
   renderMagicLoginPostHtml,
 } from "../src/dashboard.js";
+import { calculateVdotPaces, cleanAiText, parseGpxStats } from "../src/lib/utils.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Polyfill Cloudflare's crypto.subtle.timingSafeEqual when running under Node.js
 if (typeof globalThis.crypto?.subtle?.timingSafeEqual !== "function") {
@@ -17,9 +24,27 @@ if (typeof globalThis.crypto?.subtle?.timingSafeEqual !== "function") {
   };
 }
 
+function createMockKv(initial = {}) {
+  const store = new Map(Object.entries(initial));
+  return {
+    store,
+    async get(k) {
+      return store.has(k) ? store.get(k) : null;
+    },
+    async put(k, v) {
+      store.set(k, String(v));
+    },
+    async delete(k) {
+      store.delete(k);
+    },
+  };
+}
+
 function createMockDb(initialRaces = []) {
   let nextId = initialRaces.reduce((m, r) => Math.max(m, r.id), 0) + 1;
   const races = initialRaces.map((r) => ({ ...r }));
+  const metrics = [];
+  const notes = [];
 
   const execSql = (sql, params) => {
     const norm = sql.replace(/\s+/g, " ").trim();
@@ -28,6 +53,12 @@ function createMockDb(initialRaces = []) {
       const [d, t] = params;
       const row = races.find((r) => r.race_date === d && r.title.trim().toLowerCase() === String(t).trim().toLowerCase() && r.deleted === 0);
       return { first: row ? { id: row.id } : null };
+    }
+
+    if (norm.startsWith("SELECT id, distance_km, elevation_gain_m, deleted FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2))")) {
+      const [d, t] = params;
+      const row = races.find((r) => r.race_date === d && r.title.trim().toLowerCase() === String(t).trim().toLowerCase());
+      return { first: row ? { ...row } : null };
     }
 
     if (norm.startsWith("DELETE FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2)) AND deleted = 1")) {
@@ -59,8 +90,13 @@ function createMockDb(initialRaces = []) {
       return { meta: { changes: 1 } };
     }
 
-    if (norm.startsWith("UPDATE runner_notes SET")) {
-      return { meta: { changes: 0 } };
+    if (norm.startsWith("INSERT INTO daily_metrics")) {
+      const [date, ...rest] = params;
+      const idx = metrics.findIndex((m) => m.date === date);
+      const row = { date, raw: rest };
+      if (idx >= 0) metrics[idx] = row;
+      else metrics.push(row);
+      return { meta: { changes: 1 } };
     }
 
     if (norm.startsWith("INSERT INTO races")) {
@@ -69,11 +105,59 @@ function createMockDb(initialRaces = []) {
       return { meta: { changes: 1 } };
     }
 
+    if (norm.startsWith("SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0")) {
+      return { all: races.filter((r) => r.deleted === 0 && r.race_date >= params[0]).map((r) => ({ date: r.race_date, title: r.title, distance_km: r.distance_km, elevation_gain_m: r.elevation_gain_m, source: r.source })) };
+    }
+
+    if (norm.startsWith("SELECT race_date AS date, title FROM races WHERE deleted = 1")) {
+      return { all: races.filter((r) => r.deleted === 1 && r.race_date >= params[0]).map((r) => ({ date: r.race_date, title: r.title })) };
+    }
+
+    if (norm.startsWith("SELECT id, note_date, until_date, note_type, content, created_at FROM runner_notes")) {
+      return { all: [...notes] };
+    }
+
+    if (norm.startsWith("SELECT note_date, until_date, note_type, content FROM runner_notes")) {
+      return { all: [...notes] };
+    }
+
+    if (norm.startsWith("SELECT race_date, title, distance_km, elevation_gain_m FROM races")) {
+      return { all: races.filter((r) => r.deleted === 0) };
+    }
+
+    if (norm.startsWith("SELECT key, value FROM runner_settings")) {
+      return { all: [] };
+    }
+
+    if (norm.startsWith("SELECT value FROM runner_settings")) {
+      return { first: null };
+    }
+
+    if (norm.startsWith("SELECT COUNT(*) AS days_recorded")) {
+      return { first: { days_recorded: metrics.length } };
+    }
+
+    if (norm.startsWith("SELECT date, rhr, hrv")) {
+      return { all: [] };
+    }
+
+    if (norm.startsWith("INSERT INTO runner_notes")) {
+      const [nd, ud, nt, content, cAt] = params;
+      notes.push({ id: notes.length + 1, note_date: nd, until_date: ud, note_type: nt, content, created_at: cAt });
+      return { meta: { changes: 1 } };
+    }
+
+    if (norm.startsWith("UPDATE runner_notes SET")) {
+      return { meta: { changes: 0 } };
+    }
+
     throw new Error(`Unexpected mock SQL: ${norm}`);
   };
 
   return {
     races,
+    metrics,
+    notes,
     prepare(sql) {
       let bound = [];
       const stmt = {
@@ -88,7 +172,7 @@ function createMockDb(initialRaces = []) {
           return execSql(sql, bound);
         },
         async all() {
-          return { results: [] };
+          return { results: execSql(sql, bound).all ?? [] };
         },
         _exec() {
           return execSql(sql, bound);
@@ -101,6 +185,43 @@ function createMockDb(initialRaces = []) {
     },
   };
 }
+
+test("shared VDOT and cleanAiText vectors match Python reference", () => {
+  const vecPath = path.resolve(__dirname, "../../tests/shared_vectors.json");
+  const vectors = JSON.parse(fs.readFileSync(vecPath, "utf8"));
+
+  for (const c of vectors.vdot_cases) {
+    const res = calculateVdotPaces(c.pb);
+    assert.ok(res, `Expected valid VDOT for ${c.pb}`);
+    assert.equal(Number(res.vdot), c.vdot, `vdot mismatch for ${c.pb}`);
+    assert.equal(res.e_fast, c.e_fast, `e_fast mismatch for ${c.pb}`);
+    assert.equal(res.e_slow, c.e_slow, `e_slow mismatch for ${c.pb}`);
+    assert.equal(res.m, c.m, `m mismatch for ${c.pb}`);
+    assert.equal(res.t, c.t, `t mismatch for ${c.pb}`);
+    assert.equal(res.i, c.i, `i mismatch for ${c.pb}`);
+    assert.equal(res.r, c.r, `r mismatch for ${c.pb}`);
+  }
+
+  for (const c of vectors.clean_ai_text_cases) {
+    assert.equal(cleanAiText(c.input), c.expected);
+  }
+});
+
+test("parseGpxStats computes distance, elevation gain/loss and EP", () => {
+  const sampleGpx = `<?xml version="1.0"?>
+    <gpx version="1.1"><trk><trkseg>
+      <trkpt lat="25.0000" lon="121.5000"><ele>100</ele></trkpt>
+      <trkpt lat="25.0090" lon="121.5000"><ele>150</ele></trkpt>
+      <trkpt lat="25.0180" lon="121.5000"><ele>120</ele></trkpt>
+    </trkseg></trk></gpx>`;
+  const stats = parseGpxStats(sampleGpx);
+  assert.ok(stats);
+  assert.equal(stats.points, 3);
+  assert.equal(stats.distKm, 2.0);
+  assert.equal(stats.gainM, 50);
+  assert.equal(stats.lossM, 30);
+  assert.equal(stats.ep, 2.5);
+});
 
 test("dashboard HTML templates emit valid inline scripts", () => {
   for (const [name, html, minScripts] of [
@@ -126,6 +247,47 @@ test("GET /health returns ok and unauthenticated /api/dashboard returns 401", as
   assert.equal(apiRes.status, 401);
 });
 
+test("POST /api/ingest and GET /api/bootstrap return previous_advice within 3 days", async () => {
+  const db = createMockDb();
+  const kv = createMockKv();
+  const env = { COACH_INGEST_SECRET: "top-secret", COACH_DB: db, COACH_KV: kv };
+  const yesterday = new Date(Date.now() + 8 * 3600 * 1000 - 86400 * 1000).toISOString().slice(0, 10);
+
+  const ingestRes = await worker.fetch(
+    new Request("https://example.workers.dev/api/ingest", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-coach-secret": "top-secret" },
+      body: JSON.stringify({
+        daily_metrics: { date: yesterday, vo2max: 50.5, acwr: 1.05 },
+        races: [{ date: "2027-01-10", title: "Kaohsiung Fubon", distance_km: 42.2 }],
+        candidate_models: ["models/gemini-4-hydrogen"],
+        ai_advice: "1. 🎯 【今日訓練決策】：進行 E 8km\n\n2. 🔍 【昨日診斷】：一切正常",
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(ingestRes.status, 200);
+  const ingestJson = await ingestRes.json();
+  assert.equal(ingestJson.seeded_races, 1);
+
+  const bootRes = await worker.fetch(
+    new Request("https://example.workers.dev/api/bootstrap", {
+      method: "GET",
+      headers: { "x-coach-secret": "top-secret" },
+    }),
+    env,
+    {}
+  );
+  assert.equal(bootRes.status, 200);
+  const boot = await bootRes.json();
+  assert.equal(boot.races.length, 1);
+  assert.ok(boot.previous_advice);
+  assert.equal(boot.previous_advice.date, yesterday);
+  assert.match(boot.previous_advice.summary, /進行 E 8km/);
+  assert.doesNotMatch(boot.previous_advice.summary, /昨日診斷/);
+});
+
 test("POST /api/dashboard/races handles edit, 404, 409, and soft-deleted tombstone cleanup", async () => {
   const db = createMockDb([
     { id: 1, race_date: "2026-12-20", title: "Active A", distance_km: 42.2, elevation_gain_m: 100, deleted: 0 },
@@ -135,7 +297,6 @@ test("POST /api/dashboard/races handles edit, 404, 409, and soft-deleted tombsto
   const env = { COACH_INGEST_SECRET: "top-secret", COACH_DB: db };
   const headers = { "content-type": "application/json", "x-coach-secret": "top-secret" };
 
-  // 1. Editing non-existent race -> 404
   const r404 = await worker.fetch(
     new Request("https://example.workers.dev/api/dashboard/races", {
       method: "POST",
@@ -147,7 +308,6 @@ test("POST /api/dashboard/races handles edit, 404, 409, and soft-deleted tombsto
   );
   assert.equal(r404.status, 404);
 
-  // 2. Editing onto another active race -> 409
   const r409 = await worker.fetch(
     new Request("https://example.workers.dev/api/dashboard/races", {
       method: "POST",
@@ -159,7 +319,6 @@ test("POST /api/dashboard/races handles edit, 404, 409, and soft-deleted tombsto
   );
   assert.equal(r409.status, 409);
 
-  // 3. Editing onto a soft-deleted tombstone -> removes tombstone and updates cleanly
   const rOk = await worker.fetch(
     new Request("https://example.workers.dev/api/dashboard/races", {
       method: "POST",
@@ -197,4 +356,95 @@ test("POST /api/dashboard/notes returns 404 when editing missing note", async ()
     {}
   );
   assert.equal(res.status, 404);
+});
+
+test("POST /api/dashboard/ask maintains multi-turn KV memory and supports clear", async () => {
+  const db = createMockDb();
+  const kv = createMockKv({
+    latest_context: JSON.stringify({ date: "2026-12-15", candidate_models: ["models/gemini-2.5-flash"] }),
+  });
+  const env = { COACH_INGEST_SECRET: "top-secret", GEMINI_API_KEY: "fake-key", COACH_DB: db, COACH_KV: kv };
+  const capturedPrompts = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    capturedPrompts.push(body.contents[0].parts[0].text);
+    return new Response(
+      JSON.stringify({ candidates: [{ content: { parts: [{ text: `建議第${capturedPrompts.length}輪` }] } }] }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  };
+  try {
+    const headers = { "content-type": "application/json", "x-coach-secret": "top-secret" };
+    const r1 = await worker.fetch(
+      new Request("https://example.workers.dev/api/dashboard/ask", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ question: "明天跑幾公里？" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(r1.status, 200);
+    assert.equal((await r1.json()).answer, "建議第1輪");
+
+    const r2 = await worker.fetch(
+      new Request("https://example.workers.dev/api/dashboard/ask", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ question: "改操場怎麼配？" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(r2.status, 200);
+    assert.match(capturedPrompts[1], /明天跑幾公里/);
+    assert.match(capturedPrompts[1], /建議第1輪/);
+
+    const clr = await worker.fetch(
+      new Request("https://example.workers.dev/api/dashboard/ask", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ clear: true }),
+      }),
+      env,
+      {}
+    );
+    assert.equal((await clr.json()).cleared, true);
+    assert.equal(await kv.get("qa_history:dashboard"), null);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("POST /tg/webhook records notes and replies via Telegram API", async () => {
+  const db = createMockDb();
+  const kv = createMockKv();
+  const env = { TG_SECRET_TOKEN: "tg-sec", TG_CHAT_ID: "12345", TG_TOKEN: "bot-tok", COACH_DB: db, COACH_KV: kv };
+  const sent = [];
+  const bgTasks = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    sent.push({ url, payload: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  try {
+    const res = await worker.fetch(
+      new Request("https://example.workers.dev/tg/webhook", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "tg-sec" },
+        body: JSON.stringify({ message: { chat: { id: 12345, type: "private" }, text: "筆記 左小腿緊繃" } }),
+      }),
+      env,
+      { waitUntil: (p) => bgTasks.push(p) }
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(bgTasks);
+    assert.equal(db.notes.length, 1);
+    assert.equal(db.notes[0].content, "左小腿緊繃");
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].payload.text, /已記錄主觀體感筆記/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

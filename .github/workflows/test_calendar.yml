@@ -1,7 +1,7 @@
-name: Test Garmin Calendar Events
+name: Test Garmin Calendar Events (Legacy)
 
 on:
-  workflow_dispatch: # 允許在 GitHub 頁面手動點擊按鈕觸發測試
+  workflow_dispatch: # 允許在 GitHub 頁面手動點擊按鈕觸發測試 (舊版帳密登入相容診斷)
 
 jobs:
   test-calendar:
@@ -20,8 +20,8 @@ jobs:
         run: |
           pip install requests garminconnect
 
-      - name: Execute Calendar Test Script
+      - name: Execute Legacy Calendar Test Script
         env:
           GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
           GARMIN_PWD: ${{ secrets.GARMIN_PWD }}
-        run: python test_garmin_calendar.py
+        run: python scripts/legacy/test_garmin_calendar.py

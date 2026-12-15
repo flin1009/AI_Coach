@@ -242,8 +242,8 @@ $$
   * `YYYY-MM-DD|賽事名稱|距離km`：對話直接新增目標賽事（D1 唯一起重與軟刪除保護，不會因 `races.json` 重複或復活）。
   * **上傳 `.gpx` 軌跡檔**：自動解析總距離、累積爬升／下降與 `EP`，並依近期平均 `EPH` 推估完賽時間。
   * **`筆記 ...` / `出差 YYYY-MM-DD[~YYYY-MM-DD] ...`**：記錄手錶讀不到的肌肉痠痛或行程限制，自動納入當日問答與明早 AI 教練處方。
-  * **即時指令群**：`/dashboard`（一鍵開啟私人戰情室）、`/races`、`/delrace`、`/zones`（手錶 Z1~Z5 與 LTHR）、`/eph`、`/predict 距離 爬升`、`/vdot` / `/pb`、`/weather`（未來 6 小時降雨）、`/trend`（近 7 筆趨勢）、`/run`（遠端觸發 GitHub Actions 重算），以及直接打字提問（依今日上下文＋動態多世代模型備援即時回覆）。
-* **跨週期長期記憶反哺 AI**：`/api/bootstrap` 自動回傳 D1 近 90 日體能基準（VO2Max 區間、均 HRV/RHR、峰值週跑量與山路均 EPH），讓 AI 具備跨賽季比對能力。
+  * **即時指令群**：`/dashboard`（一鍵開啟私人戰情室）、`/races`、`/delrace`、`/zones`（手錶 Z1~Z5 與 LTHR）、`/eph`、`/predict 距離 爬升`、`/vdot` / `/pb`、`/weather`（未來 6 小時降雨）、`/trend`（近 7 筆趨勢）、`/run`（遠端觸發 GitHub Actions 重算）、`/clear`（清除近期多輪追問記憶），以及直接打字連續追問（KV 保留近期對話脈絡＋動態多世代模型備援即時回覆）。
+* **跨週期長期記憶與昨日處方閉環**：`/api/bootstrap` 自動回傳 D1 近 90 日體能基準（VO2Max 區間、均 HRV/RHR、峰值週跑量與山路均 EPH）與前日 AI 開立處方摘要，讓 AI 進行跨賽季比對並檢核昨日課表依從度。
 * **私人訓練戰情室 (`/dashboard`)**：採 Telegram 5 分鐘單次有效 Magic Link ＋ 簽章 `HttpOnly` Cookie 雙重保護，內建零依賴互動 SVG 趨勢圖（VO2Max/HRV/RHR、ACWR/跑量、EP/EPH）、賽事與筆記管理面板及歷史日報檢索歸檔。
 
 ---
@@ -254,24 +254,37 @@ $$
 AI_Coach/
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml               # Push / PR 自動執行單元測試 CI 工作流
+│       ├── ci.yml               # Push / PR 自動執行 Python 與 Worker JS 單元測試 CI 工作流
+│       ├── deploy_worker.yml    # cloudflare_worker 異動時自動驗證並部署 Cloudflare Worker
 │       ├── daily_task.yml       # GitHub Actions 每日排程與自動化環境
-│       ├── test_calendar.yml    # 目標賽事與行事曆手動一鍵驗證工作流
-│       └── cleanup_runs.yml     # 一鍵清空所有 Actions 歷史執行紀錄工作流
+│       ├── test_calendar.yml    # 舊版帳密行事曆手動診斷工作流 (Legacy)
+│       └── cleanup_runs.yml     # 清理過舊 Actions 執行紀錄 (預設保留近 30 天與至少 10 筆)
 ├── docs/                        # GitHub Pages 官方形象與互動介紹網站 (支援繁中/英文切換)
 │   ├── assets/                  # 網站專用高解析度架構圖與遙測圖表
 │   ├── index.html               # 繁體中文官網 (Tailwind CSS + VDOT/解耦率線上試算)
 │   └── en.html                  # 英文版官網 (English Landing Page with Interactive Lab)
 ├── cloudflare_worker/           # Cloudflare Workers + D1 + KV 雙向互動與戰情室服務
 │   ├── schema.sql               # D1 SQLite 資料庫結構 (daily_metrics, races, runner_notes, runner_settings)
+│   ├── wrangler.jsonc           # Wrangler 部署與 Observability 設定檔
+│   ├── wrangler.example.jsonc   # 開源 Fork 範本 (含 D1/KV 佔位符)
+│   ├── tests/worker.test.mjs    # Node.js 內建 test runner 驗證套件 (含共用 VDOT/淨化夾具)
 │   └── src/
-│       ├── worker.js            # Telegram Webhook、API Ingest/Bootstrap、GPX 解析與驗證路由
-│       └── dashboard.js         # 私人訓練戰情室 UI (零外部依賴深色儀表板 + SVG 互動趨勢圖)
+│       ├── worker.js            # Edge Worker 入口路由 (/health, /api/ingest, /api/bootstrap, /tg/webhook)
+│       ├── dashboard.js         # 私人訓練戰情室 UI (零外部依賴深色儀表板 + SVG 互動趨勢圖)
+│       ├── lib/                 # db.js, gemini.js (多輪記憶/策略), telegram.js, utils.js
+│       └── routes/              # dashboard_api.js (Magic Link 驗證與戰情室 API)
+├── scripts/
+│   └── legacy/
+│       └── test_garmin_calendar.py # [歸檔] 舊版帳密登入行事曆與課表診斷腳本
 ├── tests/
+│   ├── shared_vectors.json      # Python 與 Cloudflare Worker 共用公式驗證測資
+│   ├── test_shared_vectors.py   # 共用公式與前日處方格式化測試
 │   └── test_ai_coach.py         # 完整離線單元測試套件 (Mock Garmin/AI/Weather/Charts/Edge)
 ├── requirements.txt             # 相依套件與相容版本定義
 ├── config.py                    # 集中管理 Secrets 環境變數與跑者個人化參數
-├── utils.py                     # VDOT 跑力、有氧解耦率、目標賽事倒數、ACWR、EP/EPH 與筆記格式化
+├── metrics_utils.py             # VDOT 跑力、有氧解耦率、ACWR、EP/EPH、預警與週報演算法
+├── format_utils.py              # Telegram 報表、分圈、恢復指標與 AI 文本格式化／淨化
+├── utils.py                     # 向下相容匯出介面 (整合 metrics_utils 與 format_utils)
 ├── edge_service.py              # Cloudflare Edge Worker /api/bootstrap 與 /api/ingest 雙向同步客戶端
 ├── weather_service.py           # Open-Meteo 氣象 API 連線與歷史小時氣候模組
 ├── chart_service.py             # 專業運動遙測儀表板圖表繪製模組 (Matplotlib 深色高科技風格)
@@ -279,9 +292,8 @@ AI_Coach/
 ├── garmin_service.py            # Garmin Personal API Key 認證、.FIT 解析、生理/睡眠與賽事調閱
 ├── ai_service.py                # Gemini AI 模型動態掃描、備賽週期判讀與每日具體訓練菜單開立
 ├── main.py                      # 系統主協調調度核心引擎（GitHub Actions 執行入口點）
-├── races.json                   # 目標賽事設定檔（供 Personal API 模式讀取未來賽事）
+├── races.json                   # 目標賽事設定檔（供單機模式或初次同步 D1 讀取）
 ├── races.example.json           # 目標賽事設定範例檔
-├── test_garmin_calendar.py      # 本機/雲端行事曆與目標賽事診斷測試腳本
 ├── .gitignore                   # Git 排除清單（忽略敏感檔案、快取、虛擬環境與本機記錄）
 ├── README.md                    # 專案詳細介紹與架構文檔 (繁體中文)
 └── README_EN.md                 # 英文版說明文檔 (English Documentation)

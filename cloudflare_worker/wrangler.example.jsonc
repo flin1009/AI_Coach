@@ -1,0 +1,39 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "ai-coach-edge",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "COACH_DB",
+      "database_name": "ai-coach-db",
+      "database_id": "<YOUR_D1_DATABASE_ID>"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "COACH_KV",
+      "id": "<YOUR_KV_NAMESPACE_ID>"
+    }
+  ],
+  "vars": {
+    "GH_REPO": "<YOUR_GITHUB_OWNER>/<YOUR_REPO>",
+    "GH_WORKFLOW": "daily_task.yml"
+  },
+  // Copy this file to wrangler.jsonc and fill in your D1/KV IDs.
+  // Secrets managed via `wrangler secret put` (never store values here):
+  // COACH_INGEST_SECRET, GEMINI_API_KEY, GH_DISPATCH_PAT, TG_CHAT_ID, TG_SECRET_TOKEN, TG_TOKEN
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  }
+}
