@@ -1226,3 +1226,179 @@ def format_api_key_expiry_reminder(api_key, expires_at_str, remind_days=30, refe
     )
 
 
+def evaluate_recovery_alerts(acwr_data, recovery_metrics, recent_metrics=None, today_date_str=None):
+    """偵測即時高負荷／血氧／低電量與 D1 連續多日 HRV 偏低警訊，僅命中時回傳條列文字"""
+    alerts = []
+    if isinstance(acwr_data, dict):
+        acwr_val = acwr_data.get("acwr")
+        if acwr_val is not None and float(acwr_val) >= 1.35:
+            alerts.append(f"ACWR 達 {float(acwr_val):.2f}（高負荷警戒，建議減量 20% 或改輕鬆跑）")
+
+    rec = recovery_metrics if isinstance(recovery_metrics, dict) else {}
+    spo2_avg = rec.get("spo2_avg")
+    spo2_min = rec.get("spo2_min")
+    if (spo2_avg is not None and float(spo2_avg) < 93) or (spo2_min is not None and float(spo2_min) < 90):
+        parts = []
+        if spo2_avg is not None:
+            parts.append(f"均 {float(spo2_avg):.0f}%")
+        if spo2_min is not None:
+            parts.append(f"最低 {int(spo2_min)}%")
+        alerts.append(f"夜間血氧偏低（{' / '.join(parts)}），留意睡眠品質與補水")
+
+    bb_wake = rec.get("body_battery_wake")
+    if bb_wake is not None and int(bb_wake) < 35:
+        alerts.append(f"起床身體電量僅 {int(bb_wake)}%（未充分回充，宜降強度）")
+
+    # 評估 HRV 連降/偏低天數（結合今日即時狀態與 D1 歷史歸檔）
+    low_base = rec.get("hrv_baseline_low")
+    today_low = False
+    if rec:
+        st = str(rec.get("hrv_status") or "").upper()
+        hrv_val = rec.get("hrv_last_night")
+        today_low = st in ("LOW", "POOR") or (low_base is not None and hrv_val is not None and float(hrv_val) < float(low_base))
+
+    hrv_streak = 1 if today_low else 0
+    if today_low and isinstance(recent_metrics, list) and recent_metrics:
+        sorted_hist = sorted(
+            [r for r in recent_metrics if isinstance(r, dict) and r.get("date")],
+            key=lambda x: str(x["date"]),
+            reverse=True,
+        )
+        for row in sorted_hist:
+            if today_date_str and str(row.get("date"))[:10] == str(today_date_str)[:10]:
+                continue
+            rst = str(row.get("hrv_status") or "").upper()
+            rhrv = row.get("hrv")
+            is_low = rst in ("LOW", "POOR") or (low_base is not None and rhrv is not None and float(rhrv) < float(low_base))
+            if is_low:
+                hrv_streak += 1
+            else:
+                break
+
+    if hrv_streak >= 3:
+        alerts.append(f"HRV 已連續 {hrv_streak} 日偏低，自律神經呈現累積疲勞訊號")
+
+    return alerts
+
+
+def format_recovery_alerts(alerts):
+    """將異常恢復預警清單格式化為報表置頂警示區塊"""
+    if not alerts:
+        return ""
+    lines = ["🚨 【異常恢復預警 (Smart Alert)】"]
+    lines.extend(f"  - ⚠️ {msg}" for msg in alerts)
+    return "\n".join(lines)
+
+
+def calculate_weekly_digest(activities, recent_metrics=None, reference_now=None):
+    """統計上週 (D-7~D-1) 與前週 (D-14~D-8) 跑量增減幅、爬升與恢復均值（供每週一週報）"""
+    now = reference_now or get_local_now()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    cut_7 = today_start - datetime.timedelta(days=7)
+    cut_14 = today_start - datetime.timedelta(days=14)
+
+    def _empty_bucket():
+        return {"run_m": 0.0, "run_cnt": 0, "cross_cnt": 0, "dur_s": 0.0, "gain_m": 0.0, "load": 0.0}
+
+    cur = _empty_bucket()
+    prev = _empty_bucket()
+    seen_ids = set()
+
+    for a in activities or []:
+        if not isinstance(a, dict):
+            continue
+        act_id = a.get("activityId")
+        if act_id is not None:
+            if act_id in seen_ids:
+                continue
+            seen_ids.add(act_id)
+        t_str = str(a.get("startTimeLocal") or "").replace("T", " ")[:19]
+        if not t_str:
+            continue
+        try:
+            act_dt = datetime.datetime.strptime(t_str, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        if act_dt >= today_start or act_dt < cut_14:
+            continue
+
+        bucket = cur if act_dt >= cut_7 else prev
+        tk = str((a.get("activityType") or {}).get("typeKey") or "").lower()
+        s_dto = a.get("summaryDTO") or {}
+        dur = float(a.get("duration") or 0)
+        dist = float(a.get("distance") or 0)
+        gain = float(s_dto.get("elevationGain") if s_dto.get("elevationGain") is not None else (a.get("elevationGain") or 0))
+        load = float(s_dto.get("activityTrainingLoad") or a.get("activityTrainingLoad") or 0)
+
+        bucket["dur_s"] += dur
+        bucket["load"] += load
+        if _is_running_type(tk):
+            bucket["run_cnt"] += 1
+            bucket["run_m"] += dist
+            bucket["gain_m"] += max(0.0, gain)
+        else:
+            bucket["cross_cnt"] += 1
+
+    if cur["run_cnt"] == 0 and cur["cross_cnt"] == 0 and prev["run_cnt"] == 0:
+        return None
+
+    cur_km = round(cur["run_m"] / 1000.0, 2)
+    prev_km = round(prev["run_m"] / 1000.0, 2)
+    wow_pct = round(((cur_km - prev_km) / prev_km) * 100.0, 1) if prev_km > 0 else None
+
+    def _avg_metric(key, digits=0):
+        vals = [
+            float(r[key])
+            for r in (recent_metrics or [])
+            if isinstance(r, dict) and r.get(key) is not None
+        ]
+        return round(sum(vals) / len(vals), digits) if vals else None
+
+    return {
+        "start_date": cut_7.date().isoformat(),
+        "end_date": (today_start - datetime.timedelta(days=1)).date().isoformat(),
+        "run_km": cur_km,
+        "prev_run_km": prev_km,
+        "wow_pct": wow_pct,
+        "run_count": cur["run_cnt"],
+        "cross_count": cur["cross_cnt"],
+        "total_duration_str": format_duration(cur["dur_s"]),
+        "elev_gain_m": int(round(cur["gain_m"])),
+        "total_load": int(round(cur["load"])),
+        "avg_hrv": _avg_metric("hrv", 0),
+        "avg_rhr": _avg_metric("rhr", 0),
+        "avg_sleep_score": _avg_metric("sleep_score", 0),
+        "avg_bb_wake": _avg_metric("body_battery_wake", 0),
+    }
+
+
+def format_weekly_digest(digest):
+    """將上週訓練與恢復週報格式化為簡明區塊"""
+    if not isinstance(digest, dict):
+        return ""
+    wow_str = ""
+    if digest.get("wow_pct") is not None:
+        pct = digest["wow_pct"]
+        warn = " ⚠️ 增幅>10%" if pct > 10 else ""
+        wow_str = f" (較前週 {pct:+.0f}%{warn})"
+
+    elev_str = f" | 爬升 +{digest['elev_gain_m']}m" if digest.get("elev_gain_m", 0) > 0 else ""
+    lines = [
+        f"📅 【上週訓練週報總結 ({digest['start_date']} ~ {digest['end_date']})】",
+        f"  - 週跑量 {digest['run_km']:.2f} km{wow_str} | {digest['run_count']} 跑/{digest['cross_count']} 交叉 | 總時 {digest['total_duration_str']}{elev_str} | 負荷 {digest['total_load']}",
+    ]
+    rec_parts = []
+    if digest.get("avg_hrv") is not None:
+        rec_parts.append(f"均 HRV {int(digest['avg_hrv'])}ms")
+    if digest.get("avg_rhr") is not None:
+        rec_parts.append(f"均 RHR {int(digest['avg_rhr'])}bpm")
+    if digest.get("avg_sleep_score") is not None:
+        rec_parts.append(f"均睡分 {int(digest['avg_sleep_score'])}")
+    if digest.get("avg_bb_wake") is not None:
+        rec_parts.append(f"均起床電量 {int(digest['avg_bb_wake'])}%")
+    if rec_parts:
+        lines.append(f"  - 7日恢復均值: {' | '.join(rec_parts)}")
+    return "\n".join(lines)
+
+
+

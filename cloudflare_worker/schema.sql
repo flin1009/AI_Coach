@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS daily_metrics (
     sleep_score INTEGER,
     sleep_hours REAL,
     spo2_avg REAL,
+    body_battery_wake INTEGER,
+    stress_avg INTEGER,
     acwr REAL,
     run_km_7d REAL,
     run_km_28d_avg REAL,

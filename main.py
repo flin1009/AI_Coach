@@ -48,7 +48,11 @@ from utils import (
     calculate_eph_baseline,
     format_eph_baseline,
     format_runner_notes,
-    format_cloud_history_summary
+    format_cloud_history_summary,
+    evaluate_recovery_alerts,
+    format_recovery_alerts,
+    calculate_weekly_digest,
+    format_weekly_digest
 )
 from edge_service import (
     fetch_edge_bootstrap,
@@ -166,6 +170,8 @@ def _build_edge_ingest_payload(
             "sleep_score": (recovery_metrics or {}).get("sleep_score"),
             "sleep_hours": round(float(sleep_sec) / 3600.0, 2) if sleep_sec else None,
             "spo2_avg": (recovery_metrics or {}).get("spo2_avg"),
+            "body_battery_wake": (recovery_metrics or {}).get("body_battery_wake"),
+            "stress_avg": (recovery_metrics or {}).get("stress_avg"),
             "acwr": acwr_data.get("acwr") if isinstance(acwr_data, dict) else None,
             "run_km_7d": mileage_data.get("run_km_7d") if isinstance(mileage_data, dict) else None,
             "run_km_28d_avg": mileage_data.get("run_km_28d_weekly_avg") if isinstance(mileage_data, dict) else None,
@@ -202,6 +208,8 @@ def _build_shared_context_blocks(
     acwr_data,
     mileage_data,
     ai_extra_blocks=None,
+    alert_block=None,
+    weekly_digest_str=None,
 ):
     """分別組裝「Telegram 手機精簡版」與「Gemini AI 完整上下文版」的共用前段區塊"""
     header = [title_str, f"📅 報告日期：{today_label} | 分析標的：昨日 {yesterday_label}", bg_line]
@@ -211,6 +219,8 @@ def _build_shared_context_blocks(
 
     def _assemble(include_ai_extras):
         lines = list(header)
+        if alert_block:
+            lines.extend([alert_block, "-" * 30])
         if vdot_str:
             lines.extend([vdot_str, "-" * 30])
         if include_ai_extras and vo2_trend_str:
@@ -230,6 +240,8 @@ def _build_shared_context_blocks(
         if today_forecast_str:
             lines.extend([today_forecast_str, "-" * 30])
         lines.extend(_format_acwr_lines(acwr_data, mileage_data))
+        if weekly_digest_str:
+            lines.extend([weekly_digest_str, "-" * 30])
         return lines
 
     return _assemble(False), _assemble(True)
@@ -343,6 +355,20 @@ def run_main_task():
         eph_baseline_str = format_eph_baseline(eph_baseline)
         runner_notes_str = format_runner_notes(edge_boot.get("notes"))
         cloud_history_str = format_cloud_history_summary(edge_boot.get("history_summary"))
+        recent_edge_metrics = edge_boot.get("recent_metrics") if isinstance(edge_boot.get("recent_metrics"), list) else []
+        alert_str = format_recovery_alerts(
+            evaluate_recovery_alerts(
+                acwr_data,
+                recovery_metrics,
+                recent_metrics=recent_edge_metrics,
+                today_date_str=local_now.date().isoformat(),
+            )
+        )
+        weekly_digest_str = ""
+        if local_now.weekday() == 0:
+            weekly_digest_str = format_weekly_digest(
+                calculate_weekly_digest(activity_pool, recent_metrics=recent_edge_metrics, reference_now=local_now)
+            )
         ai_extra_blocks = [b for b in (eph_baseline_str, cloud_history_str, runner_notes_str) if b] or None
         advice_kwargs = {}
         if hr_zone_profile and hr_zone_profile.get("zone2_max_hr"):
@@ -385,6 +411,8 @@ def run_main_task():
                 acwr_data=acwr_data,
                 mileage_data=mileage_data,
                 ai_extra_blocks=ai_extra_blocks,
+                alert_block=alert_str,
+                weekly_digest_str=weekly_digest_str,
             )
 
             stats_block = [
@@ -481,6 +509,8 @@ def run_main_task():
             acwr_data=acwr_data,
             mileage_data=mileage_data,
             ai_extra_blocks=ai_extra_blocks,
+            alert_block=alert_str,
+            weekly_digest_str=weekly_digest_str,
         )
 
         # 5. 近期訓練脈絡 (截至昨日之歷程簡要列表) 與昨日賽事判定

@@ -250,12 +250,15 @@
         </p>
 
         <!-- 模式切換鈕 (柔和藍色切換) -->
-        <div class="inline-flex p-1 rounded-xl bg-slate-900 border border-slate-800 mt-6 shadow-sm">
+        <div class="inline-flex flex-wrap justify-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800 mt-6 shadow-sm">
           <button id="tab-workout" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-sky-600 text-white shadow-sm">
             🏃 運動日：全維度訓練日報
           </button>
           <button id="tab-rest" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-slate-200">
             🌿 休整日：超補償恢復日報
+          </button>
+          <button id="tab-dashboard" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-slate-200">
+            📊 私人戰情室 (/dashboard)
           </button>
         </div>
       </div>
@@ -416,6 +419,58 @@
                   </div>
                 </div>
 
+              </div>
+
+              <!-- 私人戰情室 (/dashboard) 預覽 (點選時切換) -->
+              <div id="content-dashboard" class="hidden space-y-3.5 font-sans">
+                <div class="bg-[#182333] p-4 rounded-2xl border border-indigo-700/50 shadow-sm">
+                  <div class="flex items-center justify-between gap-2 pb-2 mb-3 border-b border-slate-700/70">
+                    <span class="text-indigo-300 font-semibold text-xs sm:text-sm">📊 AI Coach 私人戰情室 (/dashboard)</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-950/80 text-indigo-300 border border-indigo-700/60 font-mono">PWA • Zero-CDN</span>
+                  </div>
+
+                  <!-- 2x2 核心 KPI 預覽 -->
+                  <div class="grid grid-cols-2 gap-2.5 mb-3">
+                    <div class="bg-[#111927] p-2.5 rounded-xl border border-slate-800">
+                      <div class="text-[10px] text-slate-400">VDOT / 全馬 PB</div>
+                      <div class="text-base font-bold text-sky-400 font-mono">39.3 <span class="text-[10px] text-slate-400 font-normal">(3:53)</span></div>
+                    </div>
+                    <div class="bg-[#111927] p-2.5 rounded-xl border border-slate-800">
+                      <div class="text-[10px] text-slate-400">ACWR 負荷比</div>
+                      <div class="text-base font-bold text-emerald-400 font-mono">0.98 <span class="text-[10px] text-emerald-300 font-normal">甜點區</span></div>
+                    </div>
+                    <div class="bg-[#111927] p-2.5 rounded-xl border border-slate-800">
+                      <div class="text-[10px] text-slate-400">昨夜 HRV / 90日均線</div>
+                      <div class="text-base font-bold text-amber-300 font-mono">54ms <span class="text-[10px] text-slate-400 font-normal">/ 51ms</span></div>
+                    </div>
+                    <div class="bg-[#111927] p-2.5 rounded-xl border border-slate-800">
+                      <div class="text-[10px] text-slate-400">起床電量 / 睡眠分數</div>
+                      <div class="text-base font-bold text-indigo-300 font-mono">88% <span class="text-[10px] text-slate-400 font-normal">• 84分</span></div>
+                    </div>
+                  </div>
+
+                  <!-- 90 天純 SVG 2x2 趨勢圖預覽 -->
+                  <div class="bg-[#111927] p-3 rounded-xl border border-slate-800 mb-3">
+                    <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1.5">
+                      <span>📈 90 日生理趨勢（HRV 基準虛線 / 睡眠分數 / 電量）</span>
+                      <span class="text-sky-400 font-mono">CSV 匯出</span>
+                    </div>
+                    <svg viewBox="0 0 320 68" class="w-full h-16 overflow-visible">
+                      <line x1="0" y1="34" x2="320" y2="34" stroke="#475569" stroke-width="1" stroke-dasharray="4 3" />
+                      <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="4,46 38,40 72,44 108,30 144,35 180,22 216,28 252,18 288,24 316,14" />
+                      <polyline fill="none" stroke="#34d399" stroke-width="1.8" points="4,52 38,48 72,50 108,42 144,45 180,32 216,36 252,29 288,26 316,22" />
+                    </svg>
+                  </div>
+
+                  <!-- Live AI Q&A + 賽事策略預覽 -->
+                  <div class="bg-[#131d2a] p-2.5 rounded-xl border border-sky-800/40 space-y-1.5 text-[11px] text-slate-300">
+                    <div class="flex items-center justify-between text-sky-300 font-semibold">
+                      <span>🤖 AI Coach 即時問答 &amp; 賽事策略</span>
+                      <span class="text-[10px] text-emerald-300 font-mono">/weekly • /plan</span>
+                    </div>
+                    <p class="text-slate-400">「這週五有 10K 測驗，這兩天怎麼配課表？」 &rarr; 即時結合 D1 近 7 日 HRV、睡眠與 ACWR 回覆，並一鍵生成百 K／馬拉松分段配速與補給策略。</p>
+                  </div>
+                </div>
               </div>
 
             </div>
@@ -598,7 +653,7 @@
         </p>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         
         <!-- 計算機 1：VDOT 靶心配速 -->
         <div class="slate-surface rounded-2xl p-6 sm:p-7 border border-slate-750 shadow-md">
@@ -769,6 +824,73 @@
             
             <p id="decoupling-desc" class="text-xs text-slate-400 leading-relaxed font-sans pt-2 border-t border-slate-800">
               心率漂移低於 3.0%，代表您的有氧底層基底非常扎實，在長時間配速下心血管系統幾乎無額外代償負荷！
+            </p>
+          </div>
+
+        </div>
+
+        <!-- 計算機 3：越野／百 K 耗力 (EP / EPH) 與完賽時間試算 -->
+        <div class="slate-surface rounded-2xl p-6 sm:p-7 border border-slate-750 shadow-md">
+          <div class="flex items-center justify-between mb-5">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-lg bg-slate-800 text-emerald-400 flex items-center justify-center text-base border border-slate-700">
+                <i class="fa-solid fa-mountain"></i>
+              </div>
+              <div>
+                <h3 class="text-lg font-bold text-slate-100">越野／百 K EP 完賽試算</h3>
+                <p class="text-xs text-slate-400">Trail Effort Points &amp; EPH</p>
+              </div>
+            </div>
+            <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-mono">
+              Ultra / Trail
+            </span>
+          </div>
+
+          <div class="bg-[#0f1520] p-3 rounded-xl border border-slate-800 mb-5 text-center text-xs text-slate-300">
+            <div class="font-mono text-xs text-emerald-300/90">
+              $$\text{EP} = \text{距離 (km)} + \frac{\text{總爬升 (m)}}{100}$$
+            </div>
+            <div class="text-[10px] text-slate-500 mt-1">100 公尺爬升約等於多跑 1 公里平路體能消耗</div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 mb-3">
+            <div>
+              <label for="ep-dist" class="text-[10px] text-slate-400 block mb-0.5">距離 (km)</label>
+              <input type="number" id="ep-dist" value="100" step="0.1" min="1" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label for="ep-gain" class="text-[10px] text-slate-400 block mb-0.5">總爬升 (m)</label>
+              <input type="number" id="ep-gain" value="1800" step="50" min="0" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label for="ep-eph" class="text-[10px] text-slate-400 block mb-0.5">均速 (EPH)</label>
+              <input type="number" id="ep-eph" value="8.5" step="0.1" min="2" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 mb-5">
+            <button type="button" onclick="setTrailPreset(42.2, 260, 10.5)" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">山路全馬</button>
+            <button type="button" onclick="setTrailPreset(100, 1800, 8.5)" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">百K經典賽</button>
+            <button type="button" onclick="setTrailPreset(120, 1500, 8.8)" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">富士五湖 120K</button>
+          </div>
+
+          <div class="bg-[#0f1520] rounded-xl p-4 border border-slate-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider block">賽道總耗力 (EP)</span>
+                <span id="ep-score" class="text-2xl sm:text-3xl font-bold text-emerald-400 font-mono">118.0 EP</span>
+              </div>
+              <div class="text-right">
+                <span class="text-xs text-slate-400 block">預估完賽時間</span>
+                <span id="ep-time" class="text-xl font-bold text-sky-300 font-mono">13h 53m</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between text-xs font-mono text-slate-300 border-t border-slate-800 pt-2">
+              <span>表定均速：<b id="ep-pace" class="text-amber-300">8:20/km</b></span>
+              <span>單位爬升：<b id="ep-climb" class="text-indigo-300">18.0 m/km</b></span>
+            </div>
+            <p id="ep-desc" class="text-xs text-slate-400 leading-relaxed font-sans pt-1">
+              中度起伏超馬路線，建議前 30% 控制在 Z2 上緣內並執行每小時 60~80g 碳水補給。
             </p>
           </div>
 
@@ -1131,24 +1253,25 @@
       mobileMenu.classList.toggle('hidden');
     });
 
-    // 2. Telegram 日報切換 (運動日 vs 休整日)
-    const tabWorkout = document.getElementById('tab-workout');
-    const tabRest = document.getElementById('tab-rest');
-    const contentWorkout = document.getElementById('content-workout');
-    const contentRest = document.getElementById('content-rest');
-
-    tabWorkout.addEventListener('click', () => {
-      tabWorkout.className = "px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-sky-600 text-white shadow-sm";
-      tabRest.className = "px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-slate-200";
-      contentWorkout.classList.remove('hidden');
-      contentRest.classList.add('hidden');
-    });
-
-    tabRest.addEventListener('click', () => {
-      tabRest.className = "px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-sky-600 text-white shadow-sm";
-      tabWorkout.className = "px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-slate-200";
-      contentRest.classList.remove('hidden');
-      contentWorkout.classList.add('hidden');
+    // 2. Telegram 日報與私人戰情室切換
+    const previewTabs = ['workout', 'rest', 'dashboard'];
+    function activatePreviewTab(activeKey) {
+      previewTabs.forEach((key) => {
+        const btn = document.getElementById('tab-' + key);
+        const panel = document.getElementById('content-' + key);
+        if (!btn || !panel) return;
+        if (key === activeKey) {
+          btn.className = "px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-sky-600 text-white shadow-sm";
+          panel.classList.remove('hidden');
+        } else {
+          btn.className = "px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-slate-200";
+          panel.classList.add('hidden');
+        }
+      });
+    }
+    previewTabs.forEach((key) => {
+      const btn = document.getElementById('tab-' + key);
+      if (btn) btn.addEventListener('click', () => activatePreviewTab(key));
     });
 
     // 3. 丹尼爾 VDOT 試算邏輯 (精準移植自 Python utils.py)
@@ -1261,7 +1384,49 @@
       document.getElementById(id).addEventListener('input', updateDecouplingUI);
     });
 
-    // 5. 圖片燈箱 Lightbox 功能
+    // 5. 越野／百 K EP 與完賽時間試算邏輯
+    function updateTrailEPUI() {
+      const dist = Math.max(1, parseFloat(document.getElementById('ep-dist').value) || 100);
+      const gain = Math.max(0, parseFloat(document.getElementById('ep-gain').value) || 0);
+      const eph = Math.max(1, parseFloat(document.getElementById('ep-eph').value) || 8.5);
+
+      const ep = dist + gain / 100.0;
+      const hours = ep / eph;
+      const totalMin = Math.round(hours * 60);
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      const paceSecPerKm = Math.round((totalMin * 60) / dist);
+      const pm = Math.floor(paceSecPerKm / 60);
+      const ps = paceSecPerKm % 60;
+      const climbPerKm = gain / dist;
+
+      document.getElementById('ep-score').innerText = `${ep.toFixed(1)} EP`;
+      document.getElementById('ep-time').innerText = `${h}h ${m < 10 ? '0' : ''}${m}m`;
+      document.getElementById('ep-pace').innerText = `${pm}:${ps < 10 ? '0' : ''}${ps}/km`;
+      document.getElementById('ep-climb').innerText = `${climbPerKm.toFixed(1)} m/km`;
+
+      let hint = "平緩長距離路線，可維持穩定巡航節奏，專注補水與定時碳水補給。";
+      if (climbPerKm >= 35) {
+        hint = "高強度陡升技術越野路段，上坡建議改用快步省力，心率嚴控 Z3 內避免前段爆表。";
+      } else if (climbPerKm >= 12) {
+        hint = "中度起伏超馬路線，建議前 30% 控制在 Z2 上緣內並執行每小時 60~80g 碳水補給。";
+      }
+      document.getElementById('ep-desc').innerText = hint;
+    }
+
+    function setTrailPreset(dist, gain, eph) {
+      document.getElementById('ep-dist').value = dist;
+      document.getElementById('ep-gain').value = gain;
+      document.getElementById('ep-eph').value = eph;
+      updateTrailEPUI();
+    }
+
+    ['ep-dist', 'ep-gain', 'ep-eph'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', updateTrailEPUI);
+    });
+
+    // 6. 圖片燈箱 Lightbox 功能
     function openLightbox(src, caption) {
       document.getElementById('lightbox-img').src = src;
       document.getElementById('lightbox-caption').innerText = caption;
@@ -1280,6 +1445,7 @@
     // 初始化計算
     updateVDOTUI();
     updateDecouplingUI();
+    updateTrailEPUI();
   </script>
 
 </body>

@@ -68,6 +68,11 @@ export function renderDashboardHtml() {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <title>AI_Coach 私人訓練戰情室</title>
   <style>
     :root {
@@ -97,13 +102,32 @@ export function renderDashboardHtml() {
     .panel h2 { margin: 0 0 12px; font-size: 1rem; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .chart-box { position: relative; width: 100%; min-height: 180px; }
     svg.chart { width: 100%; aspect-ratio: 540 / 210; height: auto; max-height: 240px; overflow: visible; display: block; }
-    .legend { display: flex; gap: 14px; font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; flex-wrap: wrap; }
-    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+    .legend { display: flex; gap: 8px; font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; flex-wrap: wrap; }
+    .legend-btn { display: inline-flex; align-items: center; gap: 4px; background: #0f172a; border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 3px 9px; font-size: 0.74rem; cursor: pointer; font-weight: 500; user-select: none; }
+    .legend-btn.off { opacity: 0.42; text-decoration: line-through; }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 2px; }
     .list { display: flex; flex-direction: column; gap: 10px; }
     .item { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
     .item-main { flex: 1; min-width: 0; }
+    .item-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
     .item-title { font-weight: 600; font-size: 0.92rem; }
     .item-meta { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+    button.ghost { background: transparent; color: var(--accent); border-color: #1e3a5f; padding: 4px 10px; font-size: 0.78rem; }
+    button.btn-sm { padding: 4px 10px; font-size: 0.78rem; }
+    .qa-box { display: flex; flex-direction: column; gap: 10px; max-height: 290px; overflow-y: auto; margin-bottom: 10px; padding-right: 4px; }
+    .qa-msg { border-radius: 10px; padding: 9px 12px; font-size: 0.86rem; white-space: pre-wrap; line-height: 1.5; }
+    .qa-q { background: #1e293b; border: 1px solid #334155; align-self: flex-end; max-width: 92%; color: #e2e8f0; }
+    .qa-a { background: #0f172a; border: 1px solid #1e3a5f; align-self: flex-start; max-width: 96%; color: #cbd5e1; }
+    .vdot-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .vdot-pill { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 0.78rem; }
+    .vdot-pill b { color: var(--accent); }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 80; }
+    .modal-backdrop.open { display: flex; }
+    .modal-card { width: 100%; max-width: 680px; max-height: 85vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+    .modal-head h3 { margin: 0; font-size: 1.05rem; }
+    tr.clickable { cursor: pointer; transition: background .12s; }
+    tr.clickable:hover { background: rgba(56, 189, 248, 0.07); }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: #1e293b; color: var(--accent); border: 1px solid var(--border); }
     .badge.ok { color: #86efac; border-color: #166534; }
     .badge.warn { color: #fde68a; border-color: #92400e; }
@@ -116,7 +140,13 @@ export function renderDashboardHtml() {
     th { color: var(--muted); font-weight: 600; white-space: nowrap; }
     .tooltip { position: fixed; pointer-events: none; background: rgba(15, 23, 42, 0.96); border: 1px solid var(--accent); color: var(--text); padding: 6px 10px; border-radius: 8px; font-size: 0.78rem; z-index: 50; display: none; white-space: pre-line; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
     #statusBar { font-size: 0.82rem; color: var(--accent); margin-bottom: 10px; min-height: 20px; }
-    @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      #archiveTable thead { display: none; }
+      #archiveTable tr { display: block; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+      #archiveTable td { display: flex; justify-content: space-between; gap: 12px; border: none; padding: 4px 0; text-align: right; max-width: 100% !important; }
+      #archiveTable td::before { content: attr(data-label); color: var(--muted); font-weight: 600; text-align: left; flex-shrink: 0; }
+    }
   </style>
 </head>
 <body>
@@ -134,6 +164,7 @@ export function renderDashboardHtml() {
           <option value="365">近 1 年</option>
         </select>
         <button id="refreshBtn" type="button">🔄 重新整理</button>
+        <button id="exportCsvBtn" type="button">⬇️ 匯出 CSV</button>
         <button id="runActionBtn" class="primary" type="button">🚀 重算今日報表</button>
         <button id="logoutBtn" type="button">登出</button>
       </div>
@@ -146,37 +177,52 @@ export function renderDashboardHtml() {
     <section class="grid-2">
       <div class="panel">
         <h2><span>💓 有氧能力與生理恢復</span><span class="badge" id="vo2RangeBadge">-</span></h2>
-        <div class="legend">
-          <span><i class="dot" style="background:#38bdf8"></i>VO2Max</span>
-          <span><i class="dot" style="background:#22c55e"></i>HRV (ms)</span>
-          <span><i class="dot" style="background:#f59e0b"></i>RHR (bpm)</span>
-        </div>
+        <div class="legend" id="physioLegend"></div>
         <div class="chart-box" id="physioChart"></div>
       </div>
 
       <div class="panel">
         <h2><span>📈 ACWR 負荷比與週跑量</span><span class="badge" id="acwrBadge">-</span></h2>
-        <div class="legend">
-          <span><i class="dot" style="background:#a855f7"></i>ACWR (綠帶 0.8~1.3)</span>
-          <span><i class="dot" style="background:#38bdf8"></i>近 7 日跑量 (km)</span>
-        </div>
+        <div class="legend" id="loadLegend"></div>
         <div class="chart-box" id="loadChart"></div>
       </div>
     </section>
 
     <section class="grid-2">
       <div class="panel">
-        <h2><span>⛰️ 越野／爬坡效率 (EP &amp; EPH)</span><span class="badge" id="ephBadge">-</span></h2>
-        <div class="legend">
-          <span><i class="dot" style="background:#f59e0b"></i>單場 EP</span>
-          <span><i class="dot" style="background:#22c55e"></i>爬坡效率 EPH (EP/h)</span>
-        </div>
-        <div class="chart-box" id="ephChart"></div>
+        <h2><span>🛌 睡眠品質、身體電量與壓力</span><span class="badge" id="sleepBadge">-</span></h2>
+        <div class="legend" id="sleepLegend"></div>
+        <div class="chart-box" id="sleepChart"></div>
       </div>
 
       <div class="panel">
-        <h2><span>🤖 最新 AI 教練指令與手錶區間</span><span class="badge" id="ctxDateBadge">-</span></h2>
-        <pre class="advice" id="latestAdviceBox">尚無快取上下文。</pre>
+        <h2><span>⛰️ 越野／爬坡效率 (EP &amp; EPH)</span><span class="badge" id="ephBadge">-</span></h2>
+        <div class="legend" id="ephLegend"></div>
+        <div class="chart-box" id="ephChart"></div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="panel">
+        <h2><span>💬 向 AI 教練即時提問</span><span class="badge">Live Context</span></h2>
+        <div class="qa-box" id="qaHistory">
+          <div class="qa-msg qa-a">👋 我已載入最新訓練遙測、雲端賽事與近期筆記，可直接問我今天配速怎麼調整或週期規劃！</div>
+        </div>
+        <form class="inline" id="askForm" style="grid-template-columns: 1fr auto; margin-top: 6px;">
+          <input type="text" id="askInput" placeholder="例如：明天間歇該跑幾趟？或 159甲百K前一個月怎麼減量？" maxlength="800" required />
+          <button type="submit" id="askSendBtn" class="primary">送出提問</button>
+        </form>
+      </div>
+
+      <div class="panel">
+        <h2><span>⚙️ 全馬 PB 與 VDOT 靶心配速</span><span class="badge" id="vdotBadge">-</span></h2>
+        <form class="inline" id="pbForm" style="margin-top: 0; padding-top: 0; border-top: none; grid-template-columns: 1fr auto;">
+          <input type="text" id="pbInput" placeholder="H:MM 或 H:MM:SS（例如 3:45）" required />
+          <button type="submit" class="primary">更新雲端 PB</button>
+        </form>
+        <div class="vdot-pills" id="vdotPills"></div>
+        <h2 style="margin-top: 16px;"><span>🤖 最新 AI 教練指令與手錶區間</span><span class="badge" id="ctxDateBadge">-</span></h2>
+        <pre class="advice" id="latestAdviceBox" style="max-height: 210px;">尚無快取上下文。</pre>
       </div>
     </section>
 
@@ -197,6 +243,7 @@ export function renderDashboardHtml() {
         <h2><span>📝 跑者主觀筆記與出差鎖休</span><span class="badge" id="notesCountBadge">0 筆</span></h2>
         <div class="list" id="notesList"></div>
         <form class="inline" id="noteForm">
+          <input type="hidden" name="id" value="" />
           <select name="note_type">
             <option value="note">體感筆記</option>
             <option value="blackout">行程／鎖休</option>
@@ -204,18 +251,19 @@ export function renderDashboardHtml() {
           <input type="date" name="note_date" required />
           <input type="date" name="until_date" title="結束日（選填）" />
           <input type="text" name="content" placeholder="例如：左小腿微痠 或 出差無法跑" required />
-          <button type="submit" class="primary">儲存筆記</button>
+          <button type="submit" class="primary" id="noteSubmitBtn">儲存筆記</button>
+          <button type="button" id="noteCancelEditBtn" style="display:none;">取消編輯</button>
         </form>
       </div>
     </section>
 
     <section class="panel">
       <h2>
-        <span>🗄️ 歷史每日 AI 日報歸檔</span>
+        <span>🗄️ 歷史每日 AI 日報歸檔（點擊列可展開全文）</span>
         <input type="search" id="archiveSearch" placeholder="搜尋活動名稱或建議關鍵字..." style="width: 240px; max-width: 100%;" />
       </h2>
       <div class="table-wrap">
-        <table>
+        <table id="archiveTable">
           <thead>
             <tr>
               <th>日期</th>
@@ -231,9 +279,19 @@ export function renderDashboardHtml() {
     </section>
   </div>
   <div class="tooltip" id="tooltip"></div>
+  <div class="modal-backdrop" id="detailModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle">詳細紀錄</h3>
+        <button type="button" id="modalCloseBtn">關閉</button>
+      </div>
+      <div id="modalMeta" style="font-size:0.82rem;color:#94a3b8;margin-bottom:12px;"></div>
+      <pre class="advice" id="modalBody" style="max-height:58vh;"></pre>
+    </div>
+  </div>
 
   <script>
-    const state = { data: null };
+    const state = { data: null, hiddenSeries: {}, qa: [] };
     const $ = (id) => document.getElementById(id);
     const tip = $("tooltip");
 
@@ -269,7 +327,12 @@ export function renderDashboardHtml() {
 
     function drawMultiLineSvg(containerId, rows, series, opts = {}) {
       const el = $(containerId);
-      const validRows = rows.filter((r) => series.some((s) => r[s.key] != null));
+      const activeSeries = series.filter((s) => !(state.hiddenSeries[containerId] && state.hiddenSeries[containerId][s.key]));
+      if (activeSeries.length === 0) {
+        el.innerHTML = '<div style="color:#64748b;font-size:0.85rem;padding:64px 0;text-align:center;">已隱藏全部曲線，請點擊上方圖例重新顯示</div>';
+        return;
+      }
+      const validRows = rows.filter((r) => activeSeries.some((s) => r[s.key] != null));
       if (validRows.length === 0) {
         el.innerHTML = '<div style="color:#64748b;font-size:0.85rem;padding:64px 0;text-align:center;">尚無足夠時間序列資料</div>';
         return;
@@ -279,12 +342,13 @@ export function renderDashboardHtml() {
       const xAt = (idx) => validRows.length === 1 ? padL + plotW / 2 : padL + (idx / (validRows.length - 1)) * plotW;
 
       let bandSvg = "";
+      let refSvg = "";
       let pathsSvg = "";
       let dotsSvg = "";
       let yLabelMin = "", yLabelMax = "", yLabelColor = "#94a3b8";
       let y2LabelMin = "", y2LabelMax = "", y2LabelColor = "#94a3b8";
 
-      series.forEach((s, sIdx) => {
+      activeSeries.forEach((s, sIdx) => {
         const vals = validRows.map((r) => r[s.key]).filter((v) => v != null).map(Number);
         if (vals.length === 0) return;
         let minV = s.min != null ? s.min : Math.min(...vals);
@@ -297,7 +361,7 @@ export function renderDashboardHtml() {
           yLabelMax = Number(maxV).toFixed(s.decimals ?? 1);
           yLabelMin = Number(minV).toFixed(s.decimals ?? 1);
           yLabelColor = s.color;
-          if (opts.sweetBand) {
+          if (opts.sweetBand && s.key === "acwr") {
             const yTop = Math.max(padT, yAt(opts.sweetBand[1]));
             const yBot = Math.min(padT + plotH, yAt(opts.sweetBand[0]));
             if (yBot > yTop) {
@@ -308,6 +372,12 @@ export function renderDashboardHtml() {
           y2LabelMax = Number(maxV).toFixed(s.decimals ?? 1);
           y2LabelMin = Number(minV).toFixed(s.decimals ?? 1);
           y2LabelColor = s.color;
+        }
+        if (opts.refLine && opts.refLine.key === s.key && opts.refLine.value != null) {
+          const ry = yAt(opts.refLine.value);
+          if (ry >= padT && ry <= padT + plotH) {
+            refSvg = '<line x1="' + padL + '" y1="' + ry.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + ry.toFixed(1) + '" stroke="' + s.color + '" stroke-width="1" stroke-dasharray="4,4" opacity="0.6"/>';
+          }
         }
 
         let d = "";
@@ -332,7 +402,7 @@ export function renderDashboardHtml() {
         : "";
       el.innerHTML =
         '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' +
-        bandSvg +
+        bandSvg + refSvg +
         '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + plotH) + '" stroke="#334155" stroke-width="1"/>' +
         '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="#334155" stroke-width="1"/>' +
         '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="' + yLabelColor + '" font-size="10">' + esc(yLabelMax) + '</text>' +
@@ -362,22 +432,83 @@ export function renderDashboardHtml() {
       });
     }
 
+    function renderChartPanel(containerId, legendId, rows, series, opts = {}) {
+      const legEl = $(legendId);
+      const hiddenMap = state.hiddenSeries[containerId] || {};
+      legEl.innerHTML = series.map((s) => {
+        const isOff = Boolean(hiddenMap[s.key]);
+        return '<button type="button" class="legend-btn' + (isOff ? ' off' : '') + '" data-series="' + esc(s.key) + '"><i class="dot" style="background:' + s.color + '"></i>' + esc(s.legendLabel || s.label) + '</button>';
+      }).join("");
+      legEl.querySelectorAll("button[data-series]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.getAttribute("data-series");
+          if (!state.hiddenSeries[containerId]) state.hiddenSeries[containerId] = {};
+          state.hiddenSeries[containerId][key] = !state.hiddenSeries[containerId][key];
+          renderChartPanel(containerId, legendId, rows, series, opts);
+        });
+      });
+      drawMultiLineSvg(containerId, rows, series, opts);
+    }
+
+    function calcVdotClient(pbStr) {
+      const clean = String(pbStr || "").trim();
+      if (!/^\\d{1,2}:[0-5]\\d(?::[0-5]\\d)?$/.test(clean)) return null;
+      const p = clean.split(":").map(Number);
+      const min = p.length === 2 ? p[0] * 60 + p[1] : p[0] * 60 + p[1] + p[2] / 60;
+      if (min < 60) return null;
+      const v = 42195 / min;
+      const vo2 = -4.6 + 0.182258 * v + 0.000104 * v * v;
+      const pct = 0.8 + 0.1894393 * Math.exp(-0.012778 * min) + 0.2989558 * Math.exp(-0.1932605 * min);
+      const vdot = vo2 / pct;
+      const pace = (f) => {
+        const tv = vdot * f, disc = 0.182258 ** 2 - 4 * 0.000104 * (-4.6 - tv);
+        if (disc < 0) return "-";
+        const spd = (-0.182258 + Math.sqrt(disc)) / (2 * 0.000104);
+        const sec = Math.round((1000 / spd) * 60);
+        return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+      };
+      return { vdot: vdot.toFixed(1), e: pace(0.74) + "~" + pace(0.65), m: pace(0.8), t: pace(0.88), i: pace(0.98), r: pace(1.08) };
+    }
+
+    function renderVdotPreview(pbStr) {
+      const v = calcVdotClient(pbStr);
+      if (!v) {
+        $("vdotBadge").textContent = "未設定";
+        $("vdotPills").innerHTML = '<div class="item-meta">輸入有效全馬 PB（如 3:45）即時預覽靶心配速</div>';
+        return;
+      }
+      $("vdotBadge").textContent = "VDOT " + v.vdot;
+      $("vdotPills").innerHTML = [
+        ["E 輕鬆", v.e], ["M 馬拉松", v.m], ["T 閾值", v.t], ["I 間歇", v.i], ["R 衝刺", v.r],
+      ].map(([k, val]) => '<div class="vdot-pill">' + k + ' <b>' + val + '</b></div>').join("");
+    }
+
+    function openModal(title, meta, body) {
+      $("modalTitle").textContent = title || "詳細資訊";
+      $("modalMeta").textContent = meta || "";
+      $("modalBody").textContent = body || "";
+      $("detailModal").classList.add("open");
+    }
+
     function renderAll() {
       const d = state.data;
       if (!d) return;
       const metrics = d.metrics || [];
       const latest = metrics[metrics.length - 1] || {};
       const hist = d.history_summary || {};
-      const pb = (d.overrides && d.overrides.runner_pb) || "預設環境";
+      const pb = (d.overrides && d.overrides.runner_pb) || "3:45";
+      const pbRaw = d.overrides && d.overrides.runner_pb;
+      $("pbInput").value = pbRaw || "";
+      renderVdotPreview(pbRaw || "3:45");
 
       $("lastSync").textContent = "雲端累計 " + (hist.days_recorded || metrics.length) + " 天紀錄 | 最新日報：" + (latest.date || "尚未同步");
       $("kpiGrid").innerHTML = [
         { label: "VO2Max", val: fmtNum(latest.vo2max, 1), sub: hist.min_vo2max_90d != null ? "90d " + fmtNum(hist.min_vo2max_90d, 1) + "~" + fmtNum(hist.peak_vo2max_90d, 1) : "等待更多紀錄" },
         { label: "體能年齡", val: fmtNum(latest.fitness_age, 1, "歲"), sub: "長期指標" },
         { label: "HRV / RHR", val: (latest.hrv ?? "-") + " / " + (latest.rhr ?? "-"), sub: latest.hrv_status || "均衡監測" },
-        { label: "睡眠分數", val: latest.sleep_score ?? "-", sub: latest.sleep_hours != null ? latest.sleep_hours + " 小時" : "無睡眠時數" },
+        { label: "睡眠 / 起床電量", val: (latest.sleep_score ?? "-") + " / " + (latest.body_battery_wake != null ? latest.body_battery_wake + "%" : "-"), sub: latest.sleep_hours != null ? latest.sleep_hours + "h · 壓力 " + (latest.stress_avg ?? "-") : "無睡眠時數" },
         { label: "ACWR 負荷比", val: fmtNum(latest.acwr, 2), sub: "近7日 " + fmtNum(latest.run_km_7d, 1, "km") },
-        { label: "目前基準 PB", val: esc(pb), sub: d.eph_avg ? "山路均 " + fmtNum(d.eph_avg, 1, " EPH") : "尚未累積山路" },
+        { label: "目前基準 PB", val: esc(pbRaw || "預設環境"), sub: d.eph_avg ? "山路均 " + fmtNum(d.eph_avg, 1, " EPH") : "尚未累積山路" },
       ].map((k) => '<div class="kpi"><div class="label">' + k.label + '</div><div class="val">' + k.val + '</div><div class="sub">' + k.sub + '</div></div>').join("");
 
       const acwr = Number(latest.acwr);
@@ -389,20 +520,27 @@ export function renderDashboardHtml() {
         acwrBadge.textContent = "-";
       }
       $("vo2RangeBadge").textContent = metrics.length + " 筆";
+      $("sleepBadge").textContent = hist.avg_bb_wake_90d ? "均電量 " + hist.avg_bb_wake_90d + "%" : (latest.sleep_score != null ? "分數 " + latest.sleep_score : "-");
       $("ephBadge").textContent = d.eph_avg ? "均 " + Number(d.eph_avg).toFixed(1) + " EPH" : "無紀錄";
 
-      drawMultiLineSvg("physioChart", metrics, [
+      renderChartPanel("physioChart", "physioLegend", metrics, [
         { key: "vo2max", label: "VO2Max", color: "#38bdf8", decimals: 1 },
-        { key: "hrv", label: "HRV", color: "#22c55e", decimals: 0, unit: "ms" },
-        { key: "rhr", label: "RHR", color: "#f59e0b", decimals: 0, unit: "bpm" },
-      ]);
-      drawMultiLineSvg("loadChart", metrics, [
-        { key: "acwr", label: "ACWR", color: "#a855f7", decimals: 2, min: 0 },
-        { key: "run_km_7d", label: "7日跑量", color: "#38bdf8", decimals: 1, unit: "km" },
+        { key: "hrv", label: "HRV", legendLabel: "HRV (ms)", color: "#22c55e", decimals: 0, unit: "ms" },
+        { key: "rhr", label: "RHR", legendLabel: "RHR (bpm)", color: "#f59e0b", decimals: 0, unit: "bpm" },
+      ], { refLine: hist.avg_hrv_90d ? { key: "hrv", value: Number(hist.avg_hrv_90d) } : null });
+      renderChartPanel("loadChart", "loadLegend", metrics, [
+        { key: "acwr", label: "ACWR", legendLabel: "ACWR (綠帶 0.8~1.3)", color: "#a855f7", decimals: 2, min: 0 },
+        { key: "run_km_7d", label: "7日跑量", legendLabel: "近 7 日跑量 (km)", color: "#38bdf8", decimals: 1, unit: "km" },
       ], { sweetBand: [0.8, 1.3] });
-      drawMultiLineSvg("ephChart", metrics.filter((m) => m.primary_eph != null || m.primary_ep != null), [
+      renderChartPanel("sleepChart", "sleepLegend", metrics, [
+        { key: "sleep_score", label: "睡眠分數", color: "#38bdf8", decimals: 0, min: 0, max: 100 },
+        { key: "sleep_hours", label: "睡眠時數", legendLabel: "時數 (h)", color: "#22c55e", decimals: 1, unit: "h", min: 0 },
+        { key: "body_battery_wake", label: "起床電量", legendLabel: "電量 (%)", color: "#a855f7", decimals: 0, unit: "%", min: 0, max: 100 },
+        { key: "stress_avg", label: "壓力均值", color: "#f59e0b", decimals: 0, min: 0, max: 100 },
+      ]);
+      renderChartPanel("ephChart", "ephLegend", metrics.filter((m) => m.primary_eph != null || m.primary_ep != null), [
         { key: "primary_ep", label: "單場 EP", color: "#f59e0b", decimals: 1 },
-        { key: "primary_eph", label: "爬坡 EPH", color: "#22c55e", decimals: 1 },
+        { key: "primary_eph", label: "爬坡 EPH", legendLabel: "爬坡效率 EPH", color: "#22c55e", decimals: 1 },
       ]);
 
       const ctx = d.latest_context || {};
@@ -431,7 +569,10 @@ export function renderDashboardHtml() {
             }
             return '<div class="item"><div class="item-main"><div class="item-title">🚩 ' + esc(r.date) + ' · ' + esc(r.title) + '</div><div class="item-meta">倒數 ' + days + ' 天' +
               (dist ? ' | ' + dist + 'km' : '') + (gain ? ' | +' + Math.round(gain) + 'm' : '') + (ep ? ' (EP ' + ep + ')' : '') + esc(est) +
-              ' [' + esc(r.source || "manual") + ']</div></div><button class="danger del-race" data-date="' + esc(r.date) + '" data-title="' + esc(r.title) + '">刪除</button></div>';
+              ' [' + esc(r.source || "manual") + ']</div></div><div class="item-actions">' +
+              '<button type="button" class="ghost plan-race" data-date="' + esc(r.date) + '" data-title="' + esc(r.title) + '">🧭 策略</button>' +
+              '<button type="button" class="btn-sm edit-race" data-date="' + esc(r.date) + '" data-title="' + esc(r.title) + '" data-dist="' + (dist ?? "") + '" data-gain="' + (gain ?? "") + '">✏️ 編輯</button>' +
+              '<button type="button" class="danger del-race" data-date="' + esc(r.date) + '" data-title="' + esc(r.title) + '">刪除</button></div></div>';
           }).join("");
 
       const notes = d.notes || [];
@@ -441,7 +582,9 @@ export function renderDashboardHtml() {
         : notes.map((n) => {
             const span = n.until_date && n.until_date !== n.note_date ? n.note_date + "~" + n.until_date : n.note_date;
             const label = n.note_type === "blackout" ? "行程/鎖休" : "體感筆記";
-            return '<div class="item"><div class="item-main"><div class="item-title">[' + label + '] ' + esc(span) + '</div><div class="item-meta">' + esc(n.content) + '</div></div><button class="danger del-note" data-id="' + n.id + '">刪除</button></div>';
+            return '<div class="item"><div class="item-main"><div class="item-title">[' + label + '] ' + esc(span) + '</div><div class="item-meta">' + esc(n.content) + '</div></div><div class="item-actions">' +
+              '<button type="button" class="btn-sm edit-note" data-id="' + n.id + '" data-type="' + esc(n.note_type) + '" data-start="' + esc(n.note_date) + '" data-until="' + esc(n.until_date || "") + '" data-content="' + esc(n.content) + '">✏️ 編輯</button>' +
+              '<button type="button" class="danger del-note" data-id="' + n.id + '">刪除</button></div></div>';
           }).join("");
 
       renderArchiveTable();
@@ -453,14 +596,15 @@ export function renderDashboardHtml() {
         if (!q) return true;
         return [r.date, r.primary_title, r.ai_summary].some((v) => String(v || "").toLowerCase().includes(q));
       });
-      $("archiveBody").innerHTML = rows.length === 0
+      state.visibleArchive = rows.slice(0, 60);
+      $("archiveBody").innerHTML = state.visibleArchive.length === 0
         ? '<tr><td colspan="5" style="color:#64748b;">沒有符合條件的歷史紀錄。</td></tr>'
-        : rows.slice(0, 60).map((r) =>
-            '<tr><td>' + esc(r.date) + '</td><td>' + esc(r.primary_title || "休整日") +
+        : state.visibleArchive.map((r, idx) =>
+            '<tr class="clickable archive-row" data-idx="' + idx + '"><td data-label="日期">' + esc(r.date) + '</td><td data-label="主活動">' + esc(r.primary_title || "休整日") +
             (r.primary_dist_km ? '<br><small style="color:#94a3b8">' + r.primary_dist_km + ' km' + (r.primary_ep ? ' · EP ' + r.primary_ep : '') + '</small>' : '') +
-            '</td><td>HRV ' + (r.hrv ?? '-') + ' / RHR ' + (r.rhr ?? '-') + '<br><small style="color:#94a3b8">睡 ' + (r.sleep_score ?? '-') + ' (' + (r.sleep_hours ?? '-') + 'h)</small></td>' +
-            '<td>ACWR ' + fmtNum(r.acwr, 2) + '<br><small style="color:#94a3b8">7d ' + fmtNum(r.run_km_7d, 1, 'km') + '</small></td>' +
-            '<td style="max-width:420px;white-space:pre-wrap;color:#cbd5e1;">' + esc((r.ai_summary || "").slice(0, 260)) + ((r.ai_summary || "").length > 260 ? "…" : "") + '</td></tr>'
+            '</td><td data-label="生理恢復">HRV ' + (r.hrv ?? '-') + ' / RHR ' + (r.rhr ?? '-') + '<br><small style="color:#94a3b8">睡 ' + (r.sleep_score ?? '-') + ' (' + (r.sleep_hours ?? '-') + 'h) · 電 ' + (r.body_battery_wake ?? '-') + '%</small></td>' +
+            '<td data-label="負荷與跑量">ACWR ' + fmtNum(r.acwr, 2) + '<br><small style="color:#94a3b8">7d ' + fmtNum(r.run_km_7d, 1, 'km') + '</small></td>' +
+            '<td data-label="AI 摘要" style="max-width:420px;white-space:pre-wrap;color:#cbd5e1;">' + esc((r.ai_summary || "").slice(0, 160)) + ((r.ai_summary || "").length > 160 ? "…（點看全文）" : "") + '</td></tr>'
           ).join("");
     }
 
@@ -517,7 +661,9 @@ export function renderDashboardHtml() {
     $("noteForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const idVal = fd.get("id") ? Number(fd.get("id")) : null;
       const body = {
+        id: idVal,
         note_type: fd.get("note_type"),
         note_date: fd.get("note_date"),
         until_date: fd.get("until_date") || null,
@@ -526,14 +672,148 @@ export function renderDashboardHtml() {
       try {
         await apiFetch("/api/dashboard/notes", { method: "POST", body: JSON.stringify(body) });
         e.target.reset();
+        e.target.querySelector('input[name="id"]').value = "";
+        $("noteSubmitBtn").textContent = "儲存筆記";
+        $("noteCancelEditBtn").style.display = "none";
+        const tf = e.target.querySelector('input[name="note_date"]');
+        if (tf) tf.value = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
         await loadDashboard();
-        setStatus("📝 筆記已儲存，下次 AI 分析將納入考量。");
+        setStatus(idVal ? "📝 筆記已更新。" : "📝 筆記已儲存，下次 AI 分析將納入考量。");
       } catch (err) {
         setStatus("儲存筆記失敗：" + err.message, true);
       }
     });
 
+    $("noteCancelEditBtn").addEventListener("click", () => {
+      const f = $("noteForm");
+      f.reset();
+      f.querySelector('input[name="id"]').value = "";
+      $("noteSubmitBtn").textContent = "儲存筆記";
+      $("noteCancelEditBtn").style.display = "none";
+      const tf = f.querySelector('input[name="note_date"]');
+      if (tf) tf.value = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    });
+
+    $("pbInput").addEventListener("input", (e) => renderVdotPreview(e.target.value));
+    $("pbForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const val = $("pbInput").value.trim();
+      try {
+        const res = await apiFetch("/api/dashboard/settings", { method: "POST", body: JSON.stringify({ runner_pb: val }) });
+        await loadDashboard();
+        setStatus("✅ 雲端全馬 PB 已更新為 " + res.runner_pb + "（VDOT " + res.vdot.vdot + "）");
+      } catch (err) {
+        setStatus("更新 PB 失敗：" + err.message, true);
+      }
+    });
+
+    $("askForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = $("askInput").value.trim();
+      if (!q) return;
+      const box = $("qaHistory");
+      box.insertAdjacentHTML("beforeend", '<div class="qa-msg qa-q">' + esc(q) + '</div>');
+      const thinkingEl = document.createElement("div");
+      thinkingEl.className = "qa-msg qa-a";
+      thinkingEl.textContent = "🤖 Gemini 教練思考中...";
+      box.appendChild(thinkingEl);
+      box.scrollTop = box.scrollHeight;
+      $("askInput").value = "";
+      $("askSendBtn").disabled = true;
+      try {
+        const res = await apiFetch("/api/dashboard/ask", { method: "POST", body: JSON.stringify({ question: q }) });
+        thinkingEl.textContent = res.answer || "（無回覆）";
+      } catch (err) {
+        thinkingEl.textContent = "⚠️ 提問失敗：" + err.message;
+      } finally {
+        $("askSendBtn").disabled = false;
+        box.scrollTop = box.scrollHeight;
+      }
+    });
+
+    $("exportCsvBtn").addEventListener("click", () => {
+      const rows = state.data?.metrics || [];
+      if (rows.length === 0) { setStatus("尚無紀錄可匯出。", true); return; }
+      const cols = ["date", "vo2max", "fitness_age", "rhr", "hrv", "hrv_status", "sleep_score", "sleep_hours", "spo2_avg", "body_battery_wake", "stress_avg", "acwr", "run_km_7d", "run_km_28d_avg", "primary_title", "primary_dist_km", "primary_ep", "primary_eph"];
+      const csvLines = [cols.join(",")];
+      for (const r of rows) {
+        csvLines.push(cols.map((c) => '"' + String(r[c] ?? "").replace(/"/g, '""') + '"').join(","));
+      }
+      const blob = new Blob(["\\uFEFF" + csvLines.join("\\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "ai_coach_metrics_" + new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10) + ".csv";
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus("⬇️ 已匯出 " + rows.length + " 天訓練與恢復 CSV。");
+    });
+
+    $("modalCloseBtn").addEventListener("click", () => $("detailModal").classList.remove("open"));
+    $("detailModal").addEventListener("click", (e) => { if (e.target === $("detailModal")) $("detailModal").classList.remove("open"); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("detailModal").classList.remove("open"); });
+
     document.addEventListener("click", async (e) => {
+      const planRace = e.target.closest(".plan-race");
+      if (planRace) {
+        planRace.disabled = true;
+        setStatus("🧭 正在為「" + planRace.dataset.title + "」生成配速與補給策略...");
+        try {
+          const res = await apiFetch("/api/dashboard/strategy", {
+            method: "POST",
+            body: JSON.stringify({ race_date: planRace.dataset.date, title: planRace.dataset.title }),
+          });
+          openModal("🧭 賽事配速與補給策略", planRace.dataset.date + " · " + planRace.dataset.title, res.strategy);
+          setStatus("");
+        } catch (err) {
+          setStatus("生成策略失敗：" + err.message, true);
+        } finally {
+          planRace.disabled = false;
+        }
+        return;
+      }
+      const editRace = e.target.closest(".edit-race");
+      if (editRace) {
+        const f = $("raceForm");
+        f.querySelector('input[name="race_date"]').value = editRace.dataset.date || "";
+        f.querySelector('input[name="title"]').value = editRace.dataset.title || "";
+        f.querySelector('input[name="distance_km"]').value = editRace.dataset.dist || "";
+        f.querySelector('input[name="elevation_gain_m"]').value = editRace.dataset.gain || "";
+        f.scrollIntoView({ behavior: "smooth", block: "center" });
+        setStatus("✏️ 已帶入賽事資訊，修改距離或爬升後按「新增／更新賽事」即可覆蓋。");
+        return;
+      }
+      const editNote = e.target.closest(".edit-note");
+      if (editNote) {
+        const f = $("noteForm");
+        f.querySelector('input[name="id"]').value = editNote.dataset.id || "";
+        f.querySelector('select[name="note_type"]').value = editNote.dataset.type || "note";
+        f.querySelector('input[name="note_date"]').value = editNote.dataset.start || "";
+        f.querySelector('input[name="until_date"]').value = editNote.dataset.until || "";
+        f.querySelector('input[name="content"]').value = editNote.dataset.content || "";
+        $("noteSubmitBtn").textContent = "更新筆記";
+        $("noteCancelEditBtn").style.display = "inline-block";
+        f.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      const archRow = e.target.closest(".archive-row");
+      if (archRow) {
+        const row = (state.visibleArchive || [])[Number(archRow.dataset.idx)];
+        if (row) {
+          const meta = [
+            row.primary_title || "休整日",
+            row.primary_dist_km ? row.primary_dist_km + "km" : null,
+            row.primary_ep ? "EP " + row.primary_ep : null,
+            "HRV " + (row.hrv ?? "-"),
+            "RHR " + (row.rhr ?? "-"),
+            "睡 " + (row.sleep_score ?? "-"),
+            "電 " + (row.body_battery_wake ?? "-") + "%",
+            "ACWR " + fmtNum(row.acwr, 2),
+          ].filter(Boolean).join(" | ");
+          openModal("🗄️ " + row.date + " 日報歸檔", meta, row.ai_summary || "當日無儲存文字建議摘要。");
+        }
+        return;
+      }
       const delRace = e.target.closest(".del-race");
       if (delRace) {
         try {

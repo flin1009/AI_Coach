@@ -1760,6 +1760,213 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("跑步 (virtual_run)", vr_summary)
         self.assertIn("配速", vr_summary)
 
+    def test_phase4b_smart_alerts_and_formatting(self):
+        # 無異常時不應輸出警示區塊
+        normal_alerts = utils.evaluate_recovery_alerts(
+            {"acwr": 1.05},
+            {"spo2_avg": 97.0, "spo2_min": 94, "body_battery_wake": 80, "hrv_status": "BALANCED", "hrv_last_night": 60, "hrv_baseline_low": 45},
+            recent_metrics=[{"date": "2026-12-13", "hrv": 60, "hrv_status": "BALANCED"}],
+            today_date_str="2026-12-14",
+        )
+        self.assertEqual(normal_alerts, [])
+        self.assertEqual(utils.format_recovery_alerts(normal_alerts), "")
+
+        # 觸發 ACWR >= 1.35、低血氧、低起床電量，以及跨今日 + 歷史 2 筆連續 LOW HRV (排除同日重複列並於正常日中止)
+        alerts = utils.evaluate_recovery_alerts(
+            {"acwr": 1.42},
+            {"spo2_avg": 91.5, "spo2_min": 88, "body_battery_wake": 28, "hrv_status": "LOW", "hrv_last_night": 34, "hrv_baseline_low": 42},
+            recent_metrics=[
+                {"date": "2026-12-14", "hrv": 34, "hrv_status": "LOW"},
+                {"date": "2026-12-13", "hrv": 38, "hrv_status": "BALANCED"},
+                {"date": "2026-12-12", "hrv": 40, "hrv_status": "LOW"},
+                {"date": "2026-12-11", "hrv": 58, "hrv_status": "BALANCED"},
+                {"date": "2026-12-10", "hrv": 30, "hrv_status": "LOW"},
+            ],
+            today_date_str="2026-12-14",
+        )
+        self.assertEqual(len(alerts), 4)
+        formatted = utils.format_recovery_alerts(alerts)
+        self.assertIn("🚨 【異常恢復預警 (Smart Alert)】", formatted)
+        self.assertIn("ACWR 達 1.42", formatted)
+        self.assertIn("夜間血氧偏低", formatted)
+        self.assertIn("起床身體電量僅 28%", formatted)
+        self.assertIn("HRV 已連續 3 日偏低", formatted)
+
+    def test_phase4b_weekly_digest_and_formatting(self):
+        ref_now = datetime.datetime(2026, 12, 14, 6, 0, 0)  # 週一
+        activities = [
+            # 本日 (不計入 D-7~D-1)
+            {"activityId": 99, "startTimeLocal": "2026-12-14 05:10:00", "activityType": {"typeKey": "running"}, "distance": 5000, "duration": 1500, "elevationGain": 20, "activityTrainingLoad": 50},
+            # D-7 ~ D-1: 25 km 跑 + 1 次交叉訓練；重複 ID 應只算一次
+            {"activityId": 1, "startTimeLocal": "2026-12-13 06:00:00", "activityType": {"typeKey": "running"}, "distance": 15000, "duration": 5400, "elevationGain": 220, "activityTrainingLoad": 180},
+            {"activityId": 1, "startTimeLocal": "2026-12-13 06:00:00", "activityType": {"typeKey": "running"}, "distance": 15000, "duration": 5400, "elevationGain": 220, "activityTrainingLoad": 180},
+            {"activityId": 2, "startTimeLocal": "2026-12-10 19:00:00", "activityType": {"typeKey": "trail_running"}, "distance": 10000, "duration": 4200, "elevationGain": 310, "activityTrainingLoad": 140},
+            {"activityId": 3, "startTimeLocal": "2026-12-09 20:00:00", "activityType": {"typeKey": "indoor_cycling"}, "distance": 12000, "duration": 2400, "elevationGain": 0, "activityTrainingLoad": 20},
+            # D-14 ~ D-8: 20 km 跑 (+25% WoW)
+            {"activityId": 4, "startTimeLocal": "2026-12-04 06:00:00", "activityType": {"typeKey": "running"}, "distance": 20000, "duration": 7200, "elevationGain": 100, "activityTrainingLoad": 200},
+        ]
+        recent_metrics = [
+            {"date": "2026-12-13", "hrv": 52, "rhr": 50, "sleep_score": 82, "body_battery_wake": 78},
+            {"date": "2026-12-12", "hrv": 56, "rhr": 48, "sleep_score": 86, "body_battery_wake": 84},
+        ]
+        digest = utils.calculate_weekly_digest(activities, recent_metrics=recent_metrics, reference_now=ref_now)
+        self.assertIsNotNone(digest)
+        self.assertEqual(digest["start_date"], "2026-12-07")
+        self.assertEqual(digest["end_date"], "2026-12-13")
+        self.assertEqual(digest["run_km"], 25.0)
+        self.assertEqual(digest["prev_run_km"], 20.0)
+        self.assertEqual(digest["wow_pct"], 25.0)
+        self.assertEqual(digest["run_count"], 2)
+        self.assertEqual(digest["cross_count"], 1)
+        self.assertEqual(digest["elev_gain_m"], 530)
+        self.assertEqual(digest["total_load"], 340)
+        self.assertEqual(digest["avg_hrv"], 54.0)
+        self.assertEqual(digest["avg_rhr"], 49.0)
+        self.assertEqual(digest["avg_sleep_score"], 84.0)
+        self.assertEqual(digest["avg_bb_wake"], 81.0)
+
+        text = utils.format_weekly_digest(digest)
+        self.assertIn("📅 【上週訓練週報總結 (2026-12-07 ~ 2026-12-13)】", text)
+        self.assertIn("週跑量 25.00 km (較前週 +25% ⚠️ 增幅>10%)", text)
+        self.assertIn("均 HRV 54ms | 均 RHR 49bpm | 均睡分 84 | 均起床電量 81%", text)
+        self.assertEqual(utils.format_weekly_digest(None), "")
+
+    def test_phase4b_edge_ingest_payload_body_battery_and_stress(self):
+        payload = main._build_edge_ingest_payload(
+            today_date_str="2026-12-14",
+            vo2_trend={"latest": 51.0},
+            fitness_age_data={"fitness_age": 40.1},
+            recovery_metrics={
+                "resting_hr": 52,
+                "hrv_last_night": 54,
+                "hrv_status": "BALANCED",
+                "sleep_score": 76,
+                "sleep_seconds": 25200,
+                "spo2_avg": 96.0,
+                "body_battery_wake": 74,
+                "stress_avg": 32,
+            },
+            acwr_data={"acwr": 1.02},
+            mileage_data={"run_km_7d": 42.0, "run_km_28d_weekly_avg": 40.0},
+            ai_full_text="報告內容",
+            ai_advice="建議內容",
+            hr_zone_profile_str="",
+            eph_baseline_str="",
+        )
+        dm = payload["daily_metrics"]
+        self.assertEqual(dm["body_battery_wake"], 74)
+        self.assertEqual(dm["stress_avg"], 32)
+
+    def test_phase4b_monday_weekly_and_alert_in_main_flow(self):
+        monday_now = datetime.datetime(2026, 12, 14, 6, 0, 0)
+        acts = [
+            {
+                "activityId": 2001,
+                "activityName": "週日長距離",
+                "startTimeLocal": "2026-12-13 06:00:00",
+                "activityType": {"typeKey": "running"},
+                "distance": 15000.0,
+                "duration": 5400.0,
+                "movingDuration": 5350.0,
+                "averageSpeed": 2.78,
+                "maxSpeed": 3.2,
+                "averageHR": 144.0,
+                "maxHR": 162.0,
+                "calories": 950.0,
+                "elevationGain": 120.0,
+                "elevationLoss": 115.0,
+                "activityTrainingLoad": 190.0,
+            },
+            {
+                "activityId": 2000,
+                "activityName": "前週跑步",
+                "startTimeLocal": "2026-12-05 06:00:00",
+                "activityType": {"typeKey": "running"},
+                "distance": 10000.0,
+                "duration": 3600.0,
+                "averageSpeed": 2.78,
+                "averageHR": 140.0,
+                "activityTrainingLoad": 110.0,
+            },
+        ]
+
+        mock_garmin = MagicMock()
+        edge_boot = {
+            "overrides": {},
+            "notes": [],
+            "history_summary": "",
+            "recent_metrics": [
+                {"date": "2026-12-13", "hrv": 35, "hrv_status": "LOW", "rhr": 53, "sleep_score": 68, "body_battery_wake": 40},
+                {"date": "2026-12-12", "hrv": 34, "hrv_status": "LOW", "rhr": 54, "sleep_score": 66, "body_battery_wake": 38},
+            ],
+        }
+        rec_metrics = {
+            "resting_hr": 54,
+            "rhr_7d_avg": 51,
+            "hrv_last_night": 32,
+            "hrv_status": "LOW",
+            "hrv_baseline_low": 44,
+            "body_battery_wake": 29,
+            "stress_avg": 48,
+            "sleep_seconds": 21600,
+            "sleep_score": 64,
+            "spo2_avg": 92.0,
+            "spo2_min": 89,
+        }
+        laps = [
+            {"distance": 5000, "duration": 1800, "averageSpeed": 2.78, "averageHR": 140, "elevationGain": 40},
+            {"distance": 5000, "duration": 1800, "averageSpeed": 2.78, "averageHR": 145, "elevationGain": 40},
+            {"distance": 5000, "duration": 1800, "averageSpeed": 2.78, "averageHR": 147, "elevationGain": 40},
+        ]
+        sent_texts = []
+
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            tmpdir = stack.enter_context(tempfile.TemporaryDirectory())
+            patches = [
+                patch.object(main, "LOCAL_SAVE_DIR", tmpdir),
+                patch.object(main, "get_local_now", return_value=monday_now),
+                patch.object(utils, "get_local_now", return_value=monday_now),
+                patch.object(main, "get_garmin_client", return_value=mock_garmin),
+                patch.object(main, "fetch_recent_activities", return_value=acts),
+                patch.object(main, "fetch_extended_activities", return_value=acts),
+                patch.object(main, "fetch_daily_recovery_metrics", return_value=rec_metrics),
+                patch.object(main, "fetch_vo2max_trend", return_value={"latest": 51.0, "first": 50.9, "delta": 0.1, "latest_date": "2026-12-13", "count": 2}),
+                patch.object(main, "fetch_hr_zone_profile", return_value=None),
+                patch.object(main, "fetch_fitness_age", return_value={"fitness_age": 40.5}),
+                patch.object(main, "fetch_edge_bootstrap", return_value=edge_boot),
+                patch.object(main, "fetch_upcoming_races", return_value=[]),
+                patch.object(main, "get_today_weather_forecast", return_value=[]),
+                patch.object(main, "fetch_activity_detail", return_value=None),
+                patch.object(main, "fetch_activity_fit_session", return_value=None),
+                patch.object(main, "fetch_activity_splits", return_value=laps),
+                patch.object(main, "fetch_activity_hr_zones", return_value=[]),
+                patch.object(main, "get_open_meteo_weather", return_value=None),
+                patch.object(main, "get_genai_client", return_value=MagicMock()),
+                patch.object(main, "detect_candidate_models", return_value=["models/gemini-2.5-flash"]),
+                patch.object(main, "generate_coach_advice", return_value=("請減量休息", "models/gemini-2.5-flash")),
+                patch.object(main, "generate_all_telemetry_charts", return_value=[]),
+                patch.object(main, "send_telegram_photo"),
+                patch.object(main, "send_telegram", side_effect=sent_texts.append),
+                patch.object(main.time, "sleep"),
+            ]
+            for p in patches:
+                stack.enter_context(p)
+            mock_ingest = stack.enter_context(patch.object(main, "push_edge_ingest", return_value=True))
+            main.run_main_task()
+
+        combined_tg = "\n".join(sent_texts)
+        self.assertIn("🚨 【異常恢復預警 (Smart Alert)】", combined_tg)
+        self.assertIn("起床身體電量僅 29%", combined_tg)
+        self.assertIn("HRV 已連續 3 日偏低", combined_tg)
+        self.assertIn("📅 【上週訓練週報總結 (2026-12-07 ~ 2026-12-13)】", combined_tg)
+        self.assertIn("較前週 +50% ⚠️ 增幅>10%", combined_tg)
+
+        mock_ingest.assert_called_once()
+        ingested = mock_ingest.call_args.args[0]
+        self.assertEqual(ingested["daily_metrics"]["body_battery_wake"], 29)
+        self.assertEqual(ingested["daily_metrics"]["stress_avg"], 48)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

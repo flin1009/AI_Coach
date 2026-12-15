@@ -376,14 +376,15 @@ async function handleIngest(request, env) {
     await env.COACH_DB.prepare(
       `INSERT INTO daily_metrics (
         date, vo2max, fitness_age, rhr, hrv, hrv_status, sleep_score, sleep_hours,
-        spo2_avg, acwr, run_km_7d, run_km_28d_avg, primary_title, primary_dist_km,
-        primary_ep, primary_eph, ai_summary, updated_at
-      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+        spo2_avg, body_battery_wake, stress_avg, acwr, run_km_7d, run_km_28d_avg,
+        primary_title, primary_dist_km, primary_ep, primary_eph, ai_summary, updated_at
+      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
       ON CONFLICT(date) DO UPDATE SET
         vo2max=excluded.vo2max, fitness_age=excluded.fitness_age, rhr=excluded.rhr,
         hrv=excluded.hrv, hrv_status=excluded.hrv_status, sleep_score=excluded.sleep_score,
-        sleep_hours=excluded.sleep_hours, spo2_avg=excluded.spo2_avg, acwr=excluded.acwr,
-        run_km_7d=excluded.run_km_7d, run_km_28d_avg=excluded.run_km_28d_avg,
+        sleep_hours=excluded.sleep_hours, spo2_avg=excluded.spo2_avg,
+        body_battery_wake=excluded.body_battery_wake, stress_avg=excluded.stress_avg,
+        acwr=excluded.acwr, run_km_7d=excluded.run_km_7d, run_km_28d_avg=excluded.run_km_28d_avg,
         primary_title=excluded.primary_title, primary_dist_km=excluded.primary_dist_km,
         primary_ep=excluded.primary_ep, primary_eph=excluded.primary_eph,
         ai_summary=excluded.ai_summary, updated_at=excluded.updated_at`
@@ -398,6 +399,8 @@ async function handleIngest(request, env) {
         metrics.sleep_score ?? null,
         metrics.sleep_hours ?? null,
         metrics.spo2_avg ?? null,
+        metrics.body_battery_wake ?? null,
+        metrics.stress_avg ?? null,
         metrics.acwr ?? null,
         metrics.run_km_7d ?? null,
         metrics.run_km_28d_avg ?? null,
@@ -452,6 +455,8 @@ async function fetchHistorySummary(env, days = 90) {
       MAX(date) AS last_date,
       ROUND(AVG(hrv), 1) AS avg_hrv_90d,
       ROUND(AVG(rhr), 1) AS avg_rhr_90d,
+      ROUND(AVG(body_battery_wake), 0) AS avg_bb_wake_90d,
+      ROUND(AVG(stress_avg), 0) AS avg_stress_90d,
       MAX(vo2max) AS peak_vo2max_90d,
       MIN(vo2max) AS min_vo2max_90d,
       MAX(run_km_7d) AS peak_run_km_7d,
@@ -469,7 +474,7 @@ async function handleBootstrap(env) {
   const minDate = getTaipeiDateStr(-7);
   const today = getTaipeiDateStr(0);
 
-  const [racesRes, deletedRes, notesRes, settingsRes, historySummary] = await Promise.all([
+  const [racesRes, deletedRes, notesRes, settingsRes, historySummary, recentMetricsRes] = await Promise.all([
     env.COACH_DB.prepare(
       "SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
     )
@@ -487,6 +492,9 @@ async function handleBootstrap(env) {
       .all(),
     env.COACH_DB.prepare("SELECT key, value FROM runner_settings").all(),
     fetchHistorySummary(env, 90),
+    env.COACH_DB.prepare(
+      "SELECT date, rhr, hrv, hrv_status, sleep_score, sleep_hours, spo2_avg, body_battery_wake, stress_avg, acwr FROM daily_metrics ORDER BY date DESC LIMIT 7"
+    ).all(),
   ]);
 
   const overrides = {};
@@ -501,6 +509,7 @@ async function handleBootstrap(env) {
     notes: notesRes.results || [],
     overrides,
     history_summary: historySummary || {},
+    recent_metrics: recentMetricsRes.results || [],
   });
 }
 
@@ -547,11 +556,40 @@ async function resolveGeminiModels(env, geminiKey, syncedModels) {
   return fallback;
 }
 
-async function askGeminiWithContext(env, userQuestion) {
+async function invokeGeminiPrompt(env, promptText, syncedModels) {
   const geminiKey = getSecret(env, "GEMINI_API_KEY");
   if (!geminiKey) {
     return "⚠️ Edge Worker 尚未設定 GEMINI_API_KEY Secret，暫無法線上問答。";
   }
+  const models = await resolveGeminiModels(env, geminiKey, syncedModels);
+  for (const model of models) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: promptText }] }],
+          }),
+        }
+      );
+      if (!resp.ok) {
+        const errSnippet = await resp.text().catch(() => "");
+        console.error("Gemini ask error:", model, resp.status, errSnippet.slice(0, 200));
+        continue;
+      }
+      const data = await resp.json();
+      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (reply) return cleanAiText(reply);
+    } catch (err) {
+      console.error("Gemini ask network/parse error:", model, err);
+    }
+  }
+  return "⚠️ Gemini 暫時繁忙或連線異常，請稍後再試一次。";
+}
+
+async function askGeminiWithContext(env, userQuestion) {
   const latestRaw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
   const latestCtx = safeJsonParse(latestRaw, {});
   const today = getTaipeiDateStr(0);
@@ -589,32 +627,113 @@ async function askGeminiWithContext(env, userQuestion) {
     .filter(Boolean)
     .join("\n");
 
-  const models = await resolveGeminiModels(env, geminiKey, latestCtx.candidate_models);
-  for (const model of models) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: `${systemPrompt}\n\n跑者提問：${userQuestion}` }] }],
-          }),
-        }
-      );
-      if (!resp.ok) {
-        const errSnippet = await resp.text().catch(() => "");
-        console.error("Gemini ask error:", model, resp.status, errSnippet.slice(0, 200));
-        continue;
-      }
-      const data = await resp.json();
-      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (reply) return cleanAiText(reply);
-    } catch (err) {
-      console.error("Gemini ask network/parse error:", model, err);
-    }
+  return invokeGeminiPrompt(env, `${systemPrompt}\n\n跑者提問：${userQuestion}`, latestCtx.candidate_models);
+}
+
+async function buildWeeklyDigestText(env) {
+  const cutoff7 = getTaipeiDateStr(-6);
+  const cutoff14 = getTaipeiDateStr(-14);
+  const { results } = await env.COACH_DB.prepare(
+    `SELECT date, vo2max, rhr, hrv, sleep_score, sleep_hours, body_battery_wake, stress_avg, acwr, run_km_7d, primary_ep, primary_eph
+     FROM daily_metrics WHERE date >= ?1 ORDER BY date DESC`
+  )
+    .bind(cutoff14)
+    .all();
+  const rows = results || [];
+  if (rows.length === 0) {
+    return "ℹ️ 尚無雲端歷史紀錄可供彙整週報，待日報累積後即可使用 /weekly。";
   }
-  return "⚠️ Gemini 暫時繁忙或連線異常，請稍後再試一次。";
+  const curRows = rows.filter((r) => r.date >= cutoff7);
+  const prevRows = rows.filter((r) => r.date < cutoff7);
+  const avg = (list, key, digits = 1) => {
+    const vals = list.map((r) => r[key]).filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
+    return vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(digits) : "-";
+  };
+  const latestKm7 = curRows[0]?.run_km_7d ?? rows[0]?.run_km_7d;
+  const prevKm7 = prevRows[0]?.run_km_7d;
+  let kmDiffStr = "";
+  if (latestKm7 != null && prevKm7 != null && Number(prevKm7) > 0) {
+    const pct = ((Number(latestKm7) - Number(prevKm7)) / Number(prevKm7)) * 100;
+    const warn = pct > 10 ? " ⚠️ 增幅 >10%" : "";
+    kmDiffStr = ` (較前週 ${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%${warn})`;
+  }
+  const peakEp = Math.max(0, ...curRows.map((r) => Number(r.primary_ep || 0)));
+  const ephVals = curRows.map((r) => r.primary_eph).filter((v) => v != null).map(Number);
+  const lines = [
+    `📅 【近 7 日雲端週訓總結】(${curRows[curRows.length - 1]?.date || rows[rows.length - 1].date} ~ ${curRows[0]?.date || rows[0].date}，歸檔 ${curRows.length} 天)`,
+    `• 7 日跑量：${latestKm7 != null ? Number(latestKm7).toFixed(1) + " km" : "-"}${kmDiffStr} | 最新 ACWR：${curRows[0]?.acwr ?? "-"}`,
+    `• 生理恢復均值：HRV ${avg(curRows, "hrv", 0)}ms | RHR ${avg(curRows, "rhr", 0)}bpm | 起床電量 ${avg(curRows, "body_battery_wake", 0)}% | 壓力 ${avg(curRows, "stress_avg", 0)}`,
+    `• 睡眠均值：分數 ${avg(curRows, "sleep_score", 0)} | 時數 ${avg(curRows, "sleep_hours", 1)}h`,
+  ];
+  if (peakEp > 0 || ephVals.length > 0) {
+    lines.push(`• 山徑／爬坡：最高單場 ${peakEp.toFixed(1)} EP${ephVals.length ? " | 均 " + (ephVals.reduce((a, b) => a + b, 0) / ephVals.length).toFixed(1) + " EPH" : ""}`);
+  }
+  return lines.join("\n");
+}
+
+async function generateRaceStrategyText(env, raceSelector = "") {
+  const today = getTaipeiDateStr(0);
+  const cleanSel = String(raceSelector || "").trim();
+  const [racesRes, avgRow, pbRow, notesRes] = await Promise.all([
+    env.COACH_DB.prepare(
+      "SELECT race_date, title, distance_km, elevation_gain_m FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC LIMIT 20"
+    )
+      .bind(today)
+      .all(),
+    env.COACH_DB.prepare(
+      "SELECT AVG(primary_eph) AS avg_eph, COUNT(*) AS cnt FROM (SELECT primary_eph FROM daily_metrics WHERE primary_eph IS NOT NULL ORDER BY date DESC LIMIT 10)"
+    ).first(),
+    env.COACH_DB.prepare("SELECT value FROM runner_settings WHERE key = 'runner_pb'").first(),
+    env.COACH_DB.prepare(
+      "SELECT note_date, until_date, note_type, content FROM runner_notes WHERE COALESCE(until_date, note_date) >= ?1 ORDER BY note_date ASC LIMIT 8"
+    )
+      .bind(today)
+      .all(),
+  ]);
+  const races = racesRes.results || [];
+  if (races.length === 0) {
+    return "📭 目前雲端尚無未來目標賽事，請先用 YYYY-MM-DD|賽事名稱|距離km 新增賽事後再產生策略。";
+  }
+  let target = races[0];
+  if (cleanSel) {
+    const low = cleanSel.toLowerCase();
+    const matched = races.find((r) => r.race_date === cleanSel || String(r.title || "").toLowerCase().includes(low));
+    if (!matched) {
+      return `⚠️ 找不到符合「${cleanSel}」的未來目標賽事，請先用 /races 確認日期或名稱。`;
+    }
+    target = matched;
+  }
+
+  const latestRaw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
+  const latestCtx = safeJsonParse(latestRaw, {});
+  const todayMs = new Date(`${today}T00:00:00Z`).getTime();
+  const daysLeft = Math.round((new Date(`${target.race_date}T00:00:00Z`).getTime() - todayMs) / 86400000);
+  const distKm = target.distance_km != null ? Number(target.distance_km) : null;
+  const gainM = target.elevation_gain_m != null ? Number(target.elevation_gain_m) : 0;
+  const ep = distKm != null ? Math.round((distKm + gainM / 100) * 10) / 10 : null;
+  const baseEph = avgRow?.avg_eph ? Number(avgRow.avg_eph) : null;
+  const estTime = ep && baseEph ? formatDurationHm(ep / baseEph) : null;
+  const pbStr = pbRow?.value || "未覆蓋";
+  const vdot = pbRow?.value ? calculateVdotPaces(pbRow.value) : null;
+  const notesText = (notesRes.results || [])
+    .map((n) => `- [${n.note_type}] ${n.note_date}: ${n.content}`)
+    .join("\n");
+
+  const prompt = [
+    `你是跑者的專屬馬拉松與百 K 超馬賽事策略師（今日台灣時間 ${today}）。`,
+    "請根據下方目標賽事條件與跑者最新生理／跑力基準，直接產出一份高密度、可實戰執行的純文字繁體中文策略（嚴禁 ** 粗體、### 或 LaTeX，條列請用 •）：",
+    `【目標賽事】${target.race_date}（倒數 ${daysLeft} 天）| ${target.title}`,
+    `【賽道規格】距離：${distKm != null ? distKm + " km" : "未填"} | 總爬升：+${Math.round(gainM)} m${ep ? " | 耗力指數 " + ep + " EP" : ""}`,
+    baseEph ? `【山路實測基準】近 ${avgRow.cnt} 場平均 ${baseEph.toFixed(1)} EPH${estTime ? " → 推估完賽約 " + estTime : ""}` : "【山路實測基準】尚無足夠 EPH 紀錄",
+    `【全馬基準 PB】${pbStr}${vdot ? ` (VDOT ${vdot.vdot} | E ${vdot.e_fast}~${vdot.e_slow} | M ${vdot.m})` : ""}`,
+    latestCtx.zones_text ? `\n${latestCtx.zones_text}` : "",
+    notesText ? `\n【近期跑者筆記與限制】\n${notesText}` : "",
+    "\n請依序給出 4 段精簡指引：\n1. ⏱️ 目標完賽時間與分段配速策略（前半程控速、爬坡與後半程抗掉速）\n2. 💓 心率與強度天花板（對齊手錶 LTHR / Z2 邊界）\n3. 💧 每小時補水、補鈉（電解質）與碳水攝取節奏\n4. 🎒 賽前減量（Taper）與關鍵檢查重點",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return invokeGeminiPrompt(env, prompt, latestCtx.candidate_models);
 }
 
 async function triggerGitHubDispatch(env) {
@@ -651,7 +770,8 @@ async function handleDashboardData(env, daysParam) {
   const [metricsRes, racesRes, notesRes, settingsRes, historySummary, ephRes] = await Promise.all([
     env.COACH_DB.prepare(
       `SELECT date, vo2max, fitness_age, rhr, hrv, hrv_status, sleep_score, sleep_hours, spo2_avg,
-              acwr, run_km_7d, run_km_28d_avg, primary_title, primary_dist_km, primary_ep, primary_eph, ai_summary
+              body_battery_wake, stress_avg, acwr, run_km_7d, run_km_28d_avg,
+              primary_title, primary_dist_km, primary_ep, primary_eph, ai_summary
        FROM daily_metrics WHERE date >= ?1 ORDER BY date ASC`
     )
       .bind(cutoff)
@@ -816,6 +936,8 @@ async function handleTelegramUpdate(update, env, origin = "") {
         "• /delrace YYYY-MM-DD|名稱 → 刪除目標賽事",
         "• /zones → 查看手錶 Z1~Z5 心率區間與 LTHR",
         "• /eph / /predict 距離km 爬升m → 查看爬坡 EPH 與預估完賽時間",
+        "• /plan [日期或關鍵字] → AI 產生賽事分段配速、心率與補給策略",
+        "• /weekly → 查看近 7 日週訓練量與恢復均值總結",
         "• /vdot 3:45 / /pb 3:45 → 試算 VDOT 配速或更新全馬 PB",
         "• /weather → 查詢目前座標即時與未來 6 小時天氣預報",
         "• /trend → 查看近 7 筆 VO2Max / HRV / ACWR 歷史趨勢",
@@ -1005,6 +1127,18 @@ async function handleTelegramUpdate(update, env, origin = "") {
     return;
   }
 
+  if (cmd === "/weekly") {
+    const weeklyMsg = await buildWeeklyDigestText(env);
+    await sendTelegramMessage(env, chatId, weeklyMsg);
+    return;
+  }
+
+  if (cmd === "/plan" || cmd === "/strategy") {
+    const planMsg = await generateRaceStrategyText(env, cmdArg);
+    await sendTelegramMessage(env, chatId, planMsg);
+    return;
+  }
+
   if (cmd === "/run") {
     const dispatchRes = await triggerGitHubDispatch(env);
     if (dispatchRes.error === "GH_DISPATCH_PAT_MISSING") {
@@ -1064,6 +1198,39 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonResponse({ ok: true, service: "ai-coach-edge" });
+    }
+
+    if (request.method === "GET" && url.pathname === "/manifest.json") {
+      return new Response(
+        JSON.stringify({
+          name: "AI_Coach 私人訓練戰情室",
+          short_name: "AI_Coach",
+          start_url: "/dashboard",
+          scope: "/",
+          display: "standalone",
+          background_color: "#0b1120",
+          theme_color: "#0b1120",
+          icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/manifest+json; charset=utf-8",
+            "cache-control": "public, max-age=86400",
+          },
+        }
+      );
+    }
+
+    if (request.method === "GET" && url.pathname === "/icon.svg") {
+      const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#0b1120"/><rect x="8" y="8" width="112" height="112" rx="22" fill="#111827" stroke="#38bdf8" stroke-width="4"/><path d="M24 84 L46 66 L64 74 L86 42 L104 52" fill="none" stroke="#22c55e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="86" cy="42" r="7" fill="#38bdf8"/><text x="64" y="106" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-weight="700" font-size="18">COACH</text></svg>`;
+      return new Response(svgIcon, {
+        status: 200,
+        headers: {
+          "content-type": "image/svg+xml; charset=utf-8",
+          "cache-control": "public, max-age=86400",
+        },
+      });
     }
 
     if (url.pathname === "/api/ingest" && request.method === "POST") {
@@ -1195,6 +1362,7 @@ export default {
 
       if (url.pathname === "/api/dashboard/notes" && request.method === "POST") {
         const body = await request.json().catch(() => ({}));
+        const noteId = body.id != null ? Number(body.id) : null;
         const noteDate = String(body.note_date || "").slice(0, 10);
         const untilRaw = body.until_date ? String(body.until_date).slice(0, 10) : null;
         const noteType = body.note_type === "blackout" ? "blackout" : "note";
@@ -1205,12 +1373,52 @@ export default {
         const untilDate = untilRaw && /^\d{4}-\d{2}-\d{2}$/.test(untilRaw)
           ? untilRaw
           : (noteType === "note" && noteDate === getTaipeiDateStr(0) ? getTaipeiDateStr(1) : noteDate);
-        await env.COACH_DB.prepare(
-          "INSERT INTO runner_notes (note_date, until_date, note_type, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5)"
-        )
-          .bind(noteDate, untilDate, noteType, content, new Date().toISOString())
-          .run();
+        if (noteId != null && Number.isInteger(noteId) && noteId > 0) {
+          await env.COACH_DB.prepare(
+            "UPDATE runner_notes SET note_date = ?1, until_date = ?2, note_type = ?3, content = ?4 WHERE id = ?5"
+          )
+            .bind(noteDate, untilDate, noteType, content, noteId)
+            .run();
+        } else {
+          await env.COACH_DB.prepare(
+            "INSERT INTO runner_notes (note_date, until_date, note_type, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5)"
+          )
+            .bind(noteDate, untilDate, noteType, content, new Date().toISOString())
+            .run();
+        }
         return jsonResponse({ ok: true });
+      }
+
+      if (url.pathname === "/api/dashboard/ask" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const question = String(body.question || "").trim();
+        if (!question) {
+          return jsonResponse({ ok: false, error: "請輸入要詢問 AI 教練的問題" }, 400);
+        }
+        const answer = await askGeminiWithContext(env, question.slice(0, 800));
+        return jsonResponse({ ok: true, answer });
+      }
+
+      if (url.pathname === "/api/dashboard/settings" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const pbVal = String(body.runner_pb || "").trim();
+        const vdot = calculateVdotPaces(pbVal);
+        if (!vdot) {
+          return jsonResponse({ ok: false, error: "PB 格式請用 H:MM 或 H:MM:SS（例如 3:45 或 3:42:30）" }, 400);
+        }
+        await env.COACH_DB.prepare(
+          "INSERT INTO runner_settings (key, value, updated_at) VALUES ('runner_pb', ?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at"
+        )
+          .bind(pbVal, new Date().toISOString())
+          .run();
+        return jsonResponse({ ok: true, runner_pb: pbVal, vdot });
+      }
+
+      if (url.pathname === "/api/dashboard/strategy" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const selector = String(body.race_date || body.title || "").trim();
+        const strategy = await generateRaceStrategyText(env, selector);
+        return jsonResponse({ ok: true, strategy });
       }
 
       if (url.pathname === "/api/dashboard/notes" && request.method === "DELETE") {
