@@ -1368,18 +1368,20 @@ export default {
               return jsonResponse({ ok: false, error: "目標日期與名稱已有另一筆進行中賽事" }, 409);
             }
           }
+          const stmts = [];
           if (!(origDate === raceDate && origTitle === title)) {
-            await env.COACH_DB.prepare(
-              "DELETE FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2)) AND deleted = 1"
-            )
-              .bind(raceDate, title)
-              .run();
+            stmts.push(
+              env.COACH_DB.prepare(
+                "DELETE FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2)) AND deleted = 1"
+              ).bind(raceDate, title)
+            );
           }
-          await env.COACH_DB.prepare(
-            "UPDATE races SET race_date = ?1, title = ?2, distance_km = ?3, elevation_gain_m = ?4, source = 'dashboard', updated_at = ?5 WHERE id = ?6"
-          )
-            .bind(raceDate, title, distKm, gainM, new Date().toISOString(), origRow.id)
-            .run();
+          stmts.push(
+            env.COACH_DB.prepare(
+              "UPDATE races SET race_date = ?1, title = ?2, distance_km = ?3, elevation_gain_m = ?4, source = 'dashboard', updated_at = ?5 WHERE id = ?6"
+            ).bind(raceDate, title, distKm, gainM, new Date().toISOString(), origRow.id)
+          );
+          await env.COACH_DB.batch(stmts);
           return jsonResponse({ ok: true, result: { status: "updated", race_date: raceDate, title, distance_km: distKm, elevation_gain_m: gainM } });
         }
         const res = await upsertRaceInD1(env, {

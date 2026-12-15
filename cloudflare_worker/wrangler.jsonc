@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "ai-coach-edge",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "COACH_DB",
+      "database_name": "ai-coach-db",
+      "database_id": "70545454-8664-41f0-aa22-05d49061a1dc"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "COACH_KV",
+      "id": "c57ba0856e854e81af7a596e2ba5e4c6"
+    }
+  ],
+  "vars": {
+    "GH_REPO": "flin1009/AI_Coach",
+    "GH_WORKFLOW": "daily_task.yml"
+  },
+  // Secrets managed via `wrangler secret put` / Cloudflare dashboard (never store values here):
+  // COACH_INGEST_SECRET, GEMINI_API_KEY, GH_DISPATCH_PAT, TG_CHAT_ID, TG_SECRET_TOKEN, TG_TOKEN
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  }
+}
