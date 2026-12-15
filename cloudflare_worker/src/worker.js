@@ -152,17 +152,22 @@ function parseRaceLines(text) {
   return results;
 }
 
+function formatDurationHm(hours) {
+  const totalMins = Math.max(0, Math.round(Number(hours || 0) * 60));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return `${h}h${String(m).padStart(2, "0")}m`;
+}
+
 function calculateVdotPaces(pbStr) {
-  const parts = String(pbStr || "3:45")
-    .trim()
-    .split(":")
-    .map(Number);
-  if (parts.some((n) => !Number.isFinite(n))) return null;
+  const cleanPb = String(pbStr || "").trim();
+  if (!/^\d{1,2}:[0-5]\d(?::[0-5]\d)?$/.test(cleanPb)) return null;
+  const parts = cleanPb.split(":").map(Number);
   let totalMin = 0;
   if (parts.length === 2) totalMin = parts[0] * 60 + parts[1];
   else if (parts.length === 3) totalMin = parts[0] * 60 + parts[1] + parts[2] / 60;
   else return null;
-  if (totalMin <= 0) return null;
+  if (totalMin < 60) return null;
 
   const d = 42195.0;
   const v = d / totalMin;
@@ -763,10 +768,7 @@ async function handleTelegramUpdate(update, env, origin = "") {
     ).first();
     let estStr = "";
     if (avgEphRow?.avg_eph > 0) {
-      const hours = stats.ep / avgEphRow.avg_eph;
-      const h = Math.floor(hours);
-      const m = Math.round((hours - h) * 60);
-      estStr = `\n⏱️ 依你近期平均 ${Number(avgEphRow.avg_eph).toFixed(1)} EPH 預估完賽：約 ${h}h${String(m).padStart(2, "0")}m`;
+      estStr = `\n⏱️ 依你近期平均 ${Number(avgEphRow.avg_eph).toFixed(1)} EPH 預估完賽：約 ${formatDurationHm(stats.ep / avgEphRow.avg_eph)}`;
     }
 
     await sendTelegramMessage(
@@ -931,13 +933,10 @@ async function handleTelegramUpdate(update, env, origin = "") {
       await sendTelegramMessage(env, chatId, `⛰️ 賽道耗力指數 EP = ${ep}\nℹ️ 尚無歷史爬坡 EPH 基準，改預設 8.5~9.5 EPH 推算：約 ${(ep / 9.5).toFixed(1)}h ~ ${(ep / 8.5).toFixed(1)}h`);
       return;
     }
-    const hours = ep / baseEph;
-    const h = Math.floor(hours);
-    const m = Math.round((hours - h) * 60);
     await sendTelegramMessage(
       env,
       chatId,
-      `⛰️ 試算條件：${distKm}km / +${gainM}m → ${ep} EP\n• 依近 ${avgRow.cnt} 場平均 ${baseEph.toFixed(1)} EPH：預估總時間約 ${h}h${String(m).padStart(2, "0")}m`
+      `⛰️ 試算條件：${distKm}km / +${gainM}m → ${ep} EP\n• 依近 ${avgRow.cnt} 場平均 ${baseEph.toFixed(1)} EPH：預估總時間約 ${formatDurationHm(ep / baseEph)}`
     );
     return;
   }

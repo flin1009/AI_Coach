@@ -425,8 +425,8 @@ export function renderDashboardHtml() {
             const ep = dist != null ? Math.round((dist + (gain || 0) / 100) * 10) / 10 : null;
             let est = "";
             if (ep && ephBase && gain && gain >= 200) {
-              const hrs = ep / ephBase;
-              const hh = Math.floor(hrs), mm = Math.round((hrs - hh) * 60);
+              const totalMins = Math.max(0, Math.round((ep / ephBase) * 60));
+              const hh = Math.floor(totalMins / 60), mm = totalMins % 60;
               est = " | 預估 ~" + hh + "h" + String(mm).padStart(2, "0") + "m";
             }
             return '<div class="item"><div class="item-main"><div class="item-title">🚩 ' + esc(r.date) + ' · ' + esc(r.title) + '</div><div class="item-meta">倒數 ' + days + ' 天' +

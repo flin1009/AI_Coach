@@ -282,7 +282,8 @@ def generate_laps_trend_chart(laps, save_path="laps_trend_chart.png", decoupling
             spd = l.get('averageSpeed', 0) or 0
             p_min = (1000 / spd) / 60 if spd > 0 else np.nan
             paces.append(p_min)
-            hrs.append(l.get('averageHR', 0))
+            hr = l.get('averageHR')
+            hrs.append(float(hr) if hr is not None and hr > 0 else np.nan)
 
         # --- 繪製配速 (左 Y 軸，反轉使配速越快在上方) ---
         marker_size = 6 if len(laps) <= 20 else 4

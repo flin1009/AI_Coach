@@ -1686,6 +1686,80 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("全馬 PB 3:38", captured_pb_prompts[0])
         self.assertIn("全馬 PB 3:38", captured_pb_prompts[1])
 
+    def test_code_review_edge_cases_weather_chart_decoupling_models_and_running_type(self):
+        # 1. Open-Meteo 陣列缺漏或為 None 時不應拋出 IndexError
+        today_str = utils.get_local_now().date().isoformat()
+        mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {
+            "hourly": {
+                "time": [f"{today_str}T06:00", f"{today_str}T16:00"],
+                "temperature_2m": None,
+                "relative_humidity_2m": [80],  # 短陣列，idx=1 應安全回傳 None
+                "apparent_temperature": [20.0, 25.0],
+                "wind_speed_10m": [5.0, 8.0],
+                "weather_code": [0, 3],
+            }
+        }
+        with patch.object(weather_service.requests, "get", return_value=mock_resp):
+            slots = weather_service.get_today_weather_forecast(25.03, 121.56)
+            om = weather_service.get_open_meteo_weather(25.03, 121.56, f"{today_str} 16:00:00")
+        self.assertIsNotNone(slots)
+        self.assertIsNone(slots[1]["humidity"])
+        self.assertIsNone(om["temperature"])
+
+        # 2. 分圈圖表含 0 / None 心率時可安全繪圖不報錯
+        with tempfile.TemporaryDirectory() as tmpdir:
+            chart_path = os.path.join(tmpdir, "laps_zero_hr.png")
+            ok = chart_service.generate_laps_trend_chart(
+                [
+                    {"distance": 1000, "duration": 300, "averageSpeed": 3.33, "averageHR": 145},
+                    {"distance": 500, "duration": 180, "averageSpeed": 2.77, "averageHR": 0},
+                    {"distance": 1000, "duration": 305, "averageSpeed": 3.28, "averageHR": None},
+                ],
+                save_path=chart_path,
+            )
+            self.assertTrue(ok)
+            self.assertTrue(os.path.exists(chart_path))
+
+        # 3. 解耦率在僅單半程有功率時統一退回速度版 EF，避免跨單位失真
+        mixed_pwr_laps = [
+            {"distance": 1000, "duration": 300, "averageHR": 140, "avgPower": 250},
+            {"distance": 1000, "duration": 300, "averageHR": 140, "avgPower": 250},
+            {"distance": 1000, "duration": 300, "averageHR": 140, "avgPower": 0},
+            {"distance": 1000, "duration": 300, "averageHR": 140, "avgPower": 0},
+        ]
+        dec = utils.calculate_aerobic_decoupling(mixed_pwr_laps)
+        self.assertIsNotNone(dec)
+        self.assertFalse(dec["is_power"])
+        self.assertEqual(dec["decoupling_pct"], 0.0)
+
+        # 4. detect_candidate_models 僅從 gemini- 前綴抽取版號，避免日期代號誤排序
+        def _mk(name):
+            m = MagicMock()
+            m.name = name
+            m.supported_actions = ["generateContent"]
+            return m
+
+        mock_ai = MagicMock()
+        mock_ai.models.list.return_value = [
+            _mk("models/gemini-4-hydrogen"),
+            _mk("models/gemini-exp-1206-flash"),
+            _mk("models/gemini-2.5-flash"),
+        ]
+        cands = ai_service.detect_candidate_models(mock_ai)
+        self.assertEqual(cands[0], "models/gemini-4-hydrogen")
+
+        # 5. virtual_run / treadmill 等跑步衍生類型皆應顯示配速
+        vr_summary = utils.format_activity_summary({
+            "startTimeLocal": "2026-12-14 06:00:00",
+            "activityType": {"typeKey": "virtual_run"},
+            "distance": 10000,
+            "duration": 3000,
+            "averageSpeed": 3.333,
+        })
+        self.assertIn("跑步 (virtual_run)", vr_summary)
+        self.assertIn("配速", vr_summary)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

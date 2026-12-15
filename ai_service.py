@@ -73,7 +73,7 @@ def detect_candidate_models(client):
                 and 'tts' not in m_name
                 and 'live' not in m_name
             ):
-                version_match = re.search(r'(\d+\.?\d*)', m_name)
+                version_match = re.search(r'gemini-(\d+(?:\.\d+)?)', m_name)
                 version = float(version_match.group(1)) if version_match else 0.0
                 discovered.append((version, m.name))
 

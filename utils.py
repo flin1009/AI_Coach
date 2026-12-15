@@ -63,13 +63,19 @@ def clean_ai_text(text):
     text = re.sub(r'(?m)^#{1,6}\s+', '', text)
     return text
 
+def _is_running_type(type_key):
+    """判斷活動類型是否為跑步（涵蓋戶外路跑、越野、跑步機與虛擬跑）"""
+    tk = (type_key or "").lower()
+    return "running" in tk or "treadmill" in tk or tk == "virtual_run" or tk.endswith("_run")
+
+
 def format_activity_summary(a):
     """將一筆活動格式化為簡潔的一行摘要 (適用於歷史訓練脈絡清單)"""
     start_time = a.get("startTimeLocal", "")
     date_str = start_time[5:16] if len(start_time) >= 16 else start_time
     
     type_key = a.get("activityType", {}).get("typeKey", "workout").lower()
-    if "running" in type_key or "treadmill" in type_key:
+    if _is_running_type(type_key):
         type_name = "跑步"
     elif "cycling" in type_key or "bike" in type_key:
         type_name = "自行車"
@@ -93,7 +99,7 @@ def format_activity_summary(a):
     parts = [f"{date_str}: {type_name} ({type_key})"]
     if dist > 0:
         parts.append(f"{dist/1000:.2f}km")
-    if "running" in type_key and avg_speed > 0:
+    if _is_running_type(type_key) and avg_speed > 0:
         parts.append(f"配速 {format_pace(avg_speed)}")
     elif duration > 0:
         parts.append(f"時間 {format_duration(duration)}")
@@ -245,11 +251,7 @@ def select_yesterday_activity(activities, reference_now=None):
     if not yesterday_items:
         return None, [], history_acts, latest_diff
 
-    def is_running(act):
-        t = act.get("activityType", {}).get("typeKey", "").lower()
-        return "running" in t or "treadmill" in t
-
-    running_items = [(a, d) for a, d in yesterday_items if is_running(a)]
+    running_items = [(a, d) for a, d in yesterday_items if _is_running_type(a.get("activityType", {}).get("typeKey", ""))]
     if running_items:
         primary_act, primary_diff = max(running_items, key=lambda item: float(item[0].get("distance", 0) or 0))
     else:
@@ -274,7 +276,7 @@ def calculate_weekly_stats(activities):
         load = s_dto.get("activityTrainingLoad") or a.get("activityTrainingLoad") or 0
         total_load += float(load)
         
-        if "running" in type_key or "treadmill" in type_key:
+        if _is_running_type(type_key):
             run_count += 1
             total_run_dist_m += float(dist)
             total_run_sec += float(dur)
@@ -328,7 +330,7 @@ def calculate_rolling_mileage(activities, reference_now=None):
 
     for a, in_7d, in_28d in _iter_historical_window(activities, reference_now=reference_now):
         type_key = a.get("activityType", {}).get("typeKey", "").lower()
-        if "running" not in type_key and "treadmill" not in type_key:
+        if not _is_running_type(type_key):
             continue
         dist = float(a.get("distance", 0) or 0)
         if in_7d:
@@ -713,7 +715,7 @@ def calculate_aerobic_decoupling(laps):
         first_half_laps = laps[:mid]
         second_half_laps = laps[mid:]
 
-    def get_half_ef(half_laps):
+    def get_half_ef(half_laps, use_power):
         total_d = sum(l.get("distance", 0) for l in half_laps)
         total_t = sum(l.get("duration", 0) for l in half_laps)
         if total_t <= 0 or total_d <= 0:
@@ -724,8 +726,7 @@ def calculate_aerobic_decoupling(laps):
         hr_dur_weight = sum(l.get("duration", 0) for l in half_laps if l.get("averageHR"))
         avg_hr = (total_hr_dur / hr_dur_weight) if hr_dur_weight > 0 else 0
 
-        has_power = any(l.get("avgPower") for l in half_laps)
-        if has_power:
+        if use_power:
             p_dur = sum(l.get("avgPower", 0) * l.get("duration", 0) for l in half_laps if l.get("avgPower"))
             p_weight = sum(l.get("duration", 0) for l in half_laps if l.get("avgPower"))
             avg_p = (p_dur / p_weight) if p_weight > 0 else 0
@@ -736,8 +737,12 @@ def calculate_aerobic_decoupling(laps):
             ef = speed_mpm / avg_hr if avg_hr > 0 else 0
             return ef, avg_speed, avg_hr, False, avg_speed
 
-    ef1, val1, hr1, is_pwr, spd1 = get_half_ef(first_half_laps)
-    ef2, val2, hr2, _, spd2 = get_half_ef(second_half_laps)
+    both_have_power = (
+        any((l.get("avgPower") or 0) > 0 for l in first_half_laps)
+        and any((l.get("avgPower") or 0) > 0 for l in second_half_laps)
+    )
+    ef1, val1, hr1, is_pwr, spd1 = get_half_ef(first_half_laps, both_have_power)
+    ef2, val2, hr2, _, spd2 = get_half_ef(second_half_laps, both_have_power)
 
     if not ef1 or not ef2 or ef1 <= 0:
         return None

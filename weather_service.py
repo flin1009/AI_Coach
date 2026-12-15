@@ -2,6 +2,14 @@ import requests
 from utils import get_local_now
 
 
+def _hourly_value(hourly, key, idx):
+    """安全讀取 Open-Meteo hourly 陣列元素，避免欄位缺漏、為 None 或陣列過短引發 IndexError"""
+    arr = hourly.get(key)
+    if not isinstance(arr, list) or idx < 0 or idx >= len(arr):
+        return None
+    return arr[idx]
+
+
 def _describe_wmo_code(w_code):
     """將 WMO 氣象代碼轉為簡明繁體中文天氣描述"""
     if w_code is None:
@@ -53,11 +61,11 @@ def get_open_meteo_weather(lat, lon, start_time_str):
                 return None
             idx = times.index(clean_time)
 
-            temp = hourly.get("temperature_2m", [])[idx]
-            rh = hourly.get("relative_humidity_2m", [])[idx]
-            app_temp = hourly.get("apparent_temperature", [])[idx]
-            wind_spd = (hourly.get("wind_speed_10m") or [None] * len(times))[idx]
-            w_code = hourly.get("weather_code", [])[idx]
+            temp = _hourly_value(hourly, "temperature_2m", idx)
+            rh = _hourly_value(hourly, "relative_humidity_2m", idx)
+            app_temp = _hourly_value(hourly, "apparent_temperature", idx)
+            wind_spd = _hourly_value(hourly, "wind_speed_10m", idx)
+            w_code = _hourly_value(hourly, "weather_code", idx)
 
             return {
                 "temperature": temp,
@@ -112,12 +120,12 @@ def get_today_weather_forecast(lat, lon):
             idx = times.index(target_t)
             slots.append({
                 "label": label,
-                "temperature": hourly.get("temperature_2m", [None])[idx],
-                "humidity": hourly.get("relative_humidity_2m", [None])[idx],
-                "apparent_temperature": hourly.get("apparent_temperature", [None])[idx],
-                "precip_prob": (hourly.get("precipitation_probability") or [None] * len(times))[idx],
-                "wind_speed": (hourly.get("wind_speed_10m") or [None] * len(times))[idx],
-                "weather_desc": _describe_wmo_code(hourly.get("weather_code", [None])[idx]),
+                "temperature": _hourly_value(hourly, "temperature_2m", idx),
+                "humidity": _hourly_value(hourly, "relative_humidity_2m", idx),
+                "apparent_temperature": _hourly_value(hourly, "apparent_temperature", idx),
+                "precip_prob": _hourly_value(hourly, "precipitation_probability", idx),
+                "wind_speed": _hourly_value(hourly, "wind_speed_10m", idx),
+                "weather_desc": _describe_wmo_code(_hourly_value(hourly, "weather_code", idx)),
             })
         return slots if slots else None
     except Exception as e:
