@@ -1,6 +1,7 @@
 import requests
 
 from config import COACH_EDGE_URL, COACH_INGEST_SECRET
+from http_client import request_with_retry
 
 
 def fetch_edge_bootstrap(edge_url=None, secret=None, timeout=8):
@@ -12,7 +13,8 @@ def fetch_edge_bootstrap(edge_url=None, secret=None, timeout=8):
         return {}
 
     try:
-        resp = requests.get(
+        resp = request_with_retry(
+            requests.get,
             f"{url}/api/bootstrap",
             headers={"X-Coach-Secret": sec},
             timeout=timeout,
@@ -36,7 +38,8 @@ def push_edge_ingest(payload, edge_url=None, secret=None, timeout=10):
         return False
 
     try:
-        resp = requests.post(
+        resp = request_with_retry(
+            requests.post,
             f"{url}/api/ingest",
             headers={"X-Coach-Secret": sec, "Content-Type": "application/json"},
             json=payload,

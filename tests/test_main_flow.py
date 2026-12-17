@@ -842,6 +842,17 @@ class TestMainFlow(unittest.TestCase):
         ingested = mock_ingest.call_args.args[0]
         self.assertEqual(ingested["daily_metrics"]["body_battery_wake"], 29)
         self.assertEqual(ingested["daily_metrics"]["stress_avg"], 48)
+        self.assertTrue(len(ingested["alerts"]) >= 1)
+        self.assertIn("day_run_km", ingested["daily_metrics"])
+
+    def test_calculate_day_run_km_dedups_and_sums_multi_run_day(self):
+        day_acts = [
+            {"activityId": 1, "startTimeLocal": "2026-12-13 06:00:00", "activityType": {"typeKey": "running"}, "distance": 10200},
+            {"activityId": 1, "startTimeLocal": "2026-12-13 06:00:00", "activityType": {"typeKey": "running"}, "distance": 10200},
+            {"activityId": 2, "startTimeLocal": "2026-12-13 19:00:00", "activityType": {"typeKey": "treadmill_running"}, "distance": 5100},
+            {"activityId": 3, "startTimeLocal": "2026-12-13 20:00:00", "activityType": {"typeKey": "cycling"}, "distance": 20000},
+        ]
+        self.assertEqual(main.calculate_day_run_km(day_acts, "2026-12-13"), 15.3)
 
 
 if __name__ == '__main__':

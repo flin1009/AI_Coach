@@ -13,7 +13,7 @@
 import { handleBootstrap, handleIngest } from "./lib/db.js";
 import { APPLE_TOUCH_ICON_B64 } from "./lib/icon_png.js";
 import { handleTelegramUpdate, sendTelegramMessage } from "./lib/telegram.js";
-import { getSecret, jsonResponse, logError, timingSafeEquals } from "./lib/utils.js";
+import { getSecret, jsonResponse, logError, logWarn, timingSafeEquals } from "./lib/utils.js";
 import { handleDashboardRoute } from "./routes/dashboard_api.js";
 
 export default {
@@ -96,14 +96,13 @@ export default {
     if (url.pathname === "/tg/webhook" && request.method === "POST") {
       const tgSecret = getSecret(env, "TG_SECRET_TOKEN");
       const tgChatId = getSecret(env, "TG_CHAT_ID");
-      if (!tgSecret && !tgChatId) {
+      if (!tgSecret) {
+        logWarn("tg_webhook_missing_secret");
         return jsonResponse({ ok: false, error: "Forbidden" }, 403);
       }
-      if (tgSecret) {
-        const tgSig = (request.headers.get("x-telegram-bot-api-secret-token") || "").trim();
-        if (!(await timingSafeEquals(tgSig, tgSecret))) {
-          return jsonResponse({ ok: false, error: "Forbidden" }, 403);
-        }
+      const tgSig = (request.headers.get("x-telegram-bot-api-secret-token") || "").trim();
+      if (!(await timingSafeEquals(tgSig, tgSecret))) {
+        return jsonResponse({ ok: false, error: "Forbidden" }, 403);
       }
       let update;
       try {

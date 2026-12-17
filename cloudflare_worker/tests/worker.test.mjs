@@ -116,9 +116,17 @@ function createMockDb(initialRaces = [], initialNotes = []) {
     }
 
     if (norm.startsWith("INSERT INTO daily_metrics")) {
-      const [date, ...rest] = params;
+      const [
+        date, vo2max, fitness_age, rhr, hrv, hrv_status, sleep_score, sleep_hours,
+        spo2_avg, body_battery_wake, stress_avg, acwr, run_km_7d, run_km_28d_avg,
+        primary_title, primary_dist_km, day_run_km, primary_ep, primary_eph, ai_summary, updated_at,
+      ] = params;
       const idx = metrics.findIndex((m) => m.date === date);
-      const row = { date, raw: rest };
+      const row = {
+        date, vo2max, fitness_age, rhr, hrv, hrv_status, sleep_score, sleep_hours,
+        spo2_avg, body_battery_wake, stress_avg, acwr, run_km_7d, run_km_28d_avg,
+        primary_title, primary_dist_km, day_run_km, primary_ep, primary_eph, ai_summary, updated_at,
+      };
       if (idx >= 0) metrics[idx] = row;
       else metrics.push(row);
       return { meta: { changes: 1 } };
@@ -179,8 +187,17 @@ function createMockDb(initialRaces = [], initialNotes = []) {
       return { all: [] };
     }
 
+    if (norm.startsWith("SELECT date, hrv, rhr, sleep_score")) {
+      return { first: metrics.length ? metrics[metrics.length - 1] : null };
+    }
+
     if (norm.startsWith("SELECT date, vo2max, fitness_age")) {
-      return { all: [] };
+      return { all: metrics.filter((m) => m.date >= params[0]) };
+    }
+
+    if (norm.startsWith("SELECT date, primary_title, primary_dist_km, day_run_km")) {
+      const row = metrics.find((m) => m.date === params[0]);
+      return { first: row ? { ...row } : null };
     }
 
     if (norm.startsWith("SELECT AVG(primary_eph) AS avg_eph")) {
@@ -410,13 +427,13 @@ test("POST /api/dashboard/ask maintains multi-turn KV memory and supports clear"
     latest_context: JSON.stringify({ date: "2026-12-15", candidate_models: ["models/gemini-2.5-flash"] }),
   });
   const env = { COACH_INGEST_SECRET: "top-secret", GEMINI_API_KEY: "fake-key", COACH_DB: db, COACH_KV: kv };
-  const capturedPrompts = [];
+  const capturedContents = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
-    capturedPrompts.push(body.contents[0].parts[0].text);
+    capturedContents.push(body.contents);
     return new Response(
-      JSON.stringify({ candidates: [{ content: { parts: [{ text: `建議第${capturedPrompts.length}輪` }] } }] }),
+      JSON.stringify({ candidates: [{ content: { parts: [{ text: `建議第${capturedContents.length}輪` }] } }] }),
       { status: 200, headers: { "content-type": "application/json" } }
     );
   };
@@ -444,8 +461,13 @@ test("POST /api/dashboard/ask maintains multi-turn KV memory and supports clear"
       {}
     );
     assert.equal(r2.status, 200);
-    assert.match(capturedPrompts[1], /明天跑幾公里/);
-    assert.match(capturedPrompts[1], /建議第1輪/);
+    assert.equal(capturedContents[1].length, 3);
+    assert.equal(capturedContents[1][0].role, "user");
+    assert.match(capturedContents[1][0].parts[0].text, /明天跑幾公里/);
+    assert.equal(capturedContents[1][1].role, "model");
+    assert.match(capturedContents[1][1].parts[0].text, /建議第1輪/);
+    assert.equal(capturedContents[1][2].role, "user");
+    assert.equal(capturedContents[1][2].parts[0].text, "改操場怎麼配？");
 
     const clr = await worker.fetch(
       new Request("https://example.workers.dev/api/dashboard/ask", {
@@ -575,4 +597,105 @@ test("POST /api/ingest prunes runner_notes expired more than 180 days ago", asyn
   assert.equal(body.pruned_notes, 1);
   assert.equal(db.notes.length, 1);
   assert.equal(db.notes[0].content, "active long note");
+});
+
+test("POST /tg/webhook requires TG_SECRET_TOKEN even if TG_CHAT_ID matches", async () => {
+  const db = createMockDb();
+  const env = { TG_CHAT_ID: "12345", COACH_DB: db };
+  const res = await worker.fetch(
+    new Request("https://example.workers.dev/tg/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: { chat: { id: 12345, type: "private" }, text: "筆記 spoofed" } }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(res.status, 403);
+  assert.equal(db.notes.length, 0);
+});
+
+test("POST /api/ingest stores day_run_km & alerts and GET /api/dashboard/metric lazy-loads full ai_summary", async () => {
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const longAdvice = "A".repeat(260);
+  const db = createMockDb();
+  const kv = createMockKv();
+  const env = { COACH_INGEST_SECRET: "top-secret", COACH_DB: db, COACH_KV: kv };
+  const headers = { "content-type": "application/json", "x-coach-secret": "top-secret" };
+
+  const ingestRes = await worker.fetch(
+    new Request("https://example.workers.dev/api/ingest", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        daily_metrics: { date: today, primary_dist_km: 10.0, day_run_km: 15.5, vo2max: 51.0 },
+        alerts: ["⚠️ 起床電量偏低"],
+        ai_advice_summary: longAdvice,
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(ingestRes.status, 200);
+
+  const dashRes = await worker.fetch(new Request("https://example.workers.dev/api/dashboard", { headers }), env, {});
+  const dash = await dashRes.json();
+  assert.equal(dash.latest_context.alerts[0], "⚠️ 起床電量偏低");
+  assert.equal(dash.metrics[0].day_run_km, 15.5);
+  assert.equal(dash.metrics[0].ai_summary.length, 180);
+  assert.equal(dash.metrics[0].has_more_summary, true);
+
+  const metricRes = await worker.fetch(
+    new Request(`https://example.workers.dev/api/dashboard/metric?date=${today}`, { headers }),
+    env,
+    {}
+  );
+  assert.equal(metricRes.status, 200);
+  const metricBody = await metricRes.json();
+  assert.equal(metricBody.metric.ai_summary.length, 260);
+});
+
+test("POST /api/dashboard/strategy caches identical parameters for 6 hours", async () => {
+  const db = createMockDb([
+    { id: 1, race_date: "2027-02-01", title: "Cache Mara", distance_km: 42.2, elevation_gain_m: 200, target_time: "3:30:00", deleted: 0 },
+  ]);
+  const kv = createMockKv({
+    latest_context: JSON.stringify({ date: "2026-12-16", candidate_models: ["models/gemini-2.5-flash"] }),
+  });
+  const env = { COACH_INGEST_SECRET: "top-secret", GEMINI_API_KEY: "fake-key", COACH_DB: db, COACH_KV: kv };
+  let fetchCount = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return new Response(
+      JSON.stringify({ candidates: [{ content: { parts: [{ text: `策略第${fetchCount}版` }] } }] }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  };
+  try {
+    const headers = { "content-type": "application/json", "x-coach-secret": "top-secret" };
+    const r1 = await worker.fetch(
+      new Request("https://example.workers.dev/api/dashboard/strategy", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ race_date: "2027-02-01", title: "Cache Mara" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal((await r1.json()).strategy, "策略第1版");
+    const r2 = await worker.fetch(
+      new Request("https://example.workers.dev/api/dashboard/strategy", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ race_date: "2027-02-01", title: "Cache Mara" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal((await r2.json()).strategy, "策略第1版");
+    assert.equal(fetchCount, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

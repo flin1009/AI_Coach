@@ -1,4 +1,5 @@
 import requests
+from http_client import request_with_retry
 from utils import get_local_now
 
 
@@ -52,7 +53,7 @@ def get_open_meteo_weather(lat, lon, start_time_str):
             "forecast_days": 1,
             "timezone": "auto"
         }
-        res = requests.get(url, params=params, timeout=5)
+        res = request_with_retry(requests.get, url, params=params, timeout=5)
         if res.status_code == 200:
             data = res.json()
             hourly = data.get("hourly", {})
@@ -98,7 +99,7 @@ def get_today_weather_forecast(lat, lon):
             "forecast_days": 1,
             "timezone": "auto",
         }
-        res = requests.get(url, params=params, timeout=5)
+        res = request_with_retry(requests.get, url, params=params, timeout=5)
         if res.status_code != 200:
             return None
 

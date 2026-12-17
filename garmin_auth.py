@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+import threading
 import zipfile
 import requests
 
@@ -242,6 +243,7 @@ class GarminPersonalApiClient:
         req_mod = _resolve("requests", requests)
         self.session = session or req_mod.Session()
         self._fit_cache = {}
+        self._fit_lock = threading.Lock()
         self._hr_zones_cache = None
 
     def authenticate(self):
@@ -303,22 +305,23 @@ class GarminPersonalApiClient:
         return self._get_json(f"/activity-service/activity/{activity_id}") or {}
 
     def _get_fit_messages(self, activity_id):
-        if activity_id in self._fit_cache:
-            return self._fit_cache[activity_id]
-        fit_decoder = _resolve("FitDecoder", FitDecoder)
-        fit_stream = _resolve("FitStream", FitStream)
-        if fit_decoder is None or fit_stream is None:
-            raise ImportError("尚未安裝 garmin-fit-sdk，無法解析活動 .FIT 檔案")
+        with self._fit_lock:
+            if activity_id in self._fit_cache:
+                return self._fit_cache[activity_id]
+            fit_decoder = _resolve("FitDecoder", FitDecoder)
+            fit_stream = _resolve("FitStream", FitStream)
+            if fit_decoder is None or fit_stream is None:
+                raise ImportError("尚未安裝 garmin-fit-sdk，無法解析活動 .FIT 檔案")
 
-        resp = self._request("GET", f"/download-service/files/activity/{activity_id}", timeout=30)
-        resp.raise_for_status()
-        fit_bytes = _extract_fit_bytes(resp.content)
-        stream = fit_stream.from_byte_array(bytearray(fit_bytes))
-        messages, errors = fit_decoder(stream).read()
-        if errors and not messages:
-            raise ValueError(f"FIT 解析失敗: {errors}")
-        self._fit_cache[activity_id] = messages
-        return messages
+            resp = self._request("GET", f"/download-service/files/activity/{activity_id}", timeout=30)
+            resp.raise_for_status()
+            fit_bytes = _extract_fit_bytes(resp.content)
+            stream = fit_stream.from_byte_array(bytearray(fit_bytes))
+            messages, errors = fit_decoder(stream).read()
+            if errors and not messages:
+                raise ValueError(f"FIT 解析失敗: {errors}")
+            self._fit_cache[activity_id] = messages
+            return messages
 
     def _get_hr_zone_config(self, sport="RUNNING"):
         if self._hr_zones_cache is None:

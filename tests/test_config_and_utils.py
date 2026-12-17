@@ -320,6 +320,13 @@ class TestUtils(unittest.TestCase):
         self.assertIn("目標 45:00", plain_line)
         self.assertNotIn("均速", plain_line)
 
+        is_race, ctx_note = utils.format_yesterday_race_context(
+            {"eventTypeDTO": {"typeKey": "race"}},
+            [{"title": "Taipei Marathon", "distance_km": 42.2, "target_time": "3:30:00"}],
+        )
+        self.assertTrue(is_race)
+        self.assertIn("目標 3:30:00 / 均速 4:59/km", ctx_note)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

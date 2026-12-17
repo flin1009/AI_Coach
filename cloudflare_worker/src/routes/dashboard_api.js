@@ -29,7 +29,7 @@ export async function handleDashboardData(env, daysParam) {
     env.COACH_DB.prepare(
       `SELECT date, vo2max, fitness_age, rhr, hrv, hrv_status, sleep_score, sleep_hours, spo2_avg,
               body_battery_wake, stress_avg, acwr, run_km_7d, run_km_28d_avg,
-              primary_title, primary_dist_km, primary_ep, primary_eph, ai_summary
+              primary_title, primary_dist_km, day_run_km, primary_ep, primary_eph, ai_summary
        FROM daily_metrics WHERE date >= ?1 ORDER BY date ASC`
     )
       .bind(cutoff)
@@ -66,10 +66,20 @@ export async function handleDashboardData(env, daysParam) {
     } catch {}
   }
 
+  const slimMetrics = (metricsRes.results || []).map((row) => {
+    const rawSummary = row.ai_summary ? String(row.ai_summary) : "";
+    const truncated = rawSummary.length > 180;
+    return {
+      ...row,
+      ai_summary: rawSummary ? (truncated ? rawSummary.slice(0, 180) : rawSummary) : null,
+      has_more_summary: truncated,
+    };
+  });
+
   return jsonResponse({
     ok: true,
     days,
-    metrics: metricsRes.results || [],
+    metrics: slimMetrics,
     races: racesRes.results || [],
     notes: notesRes.results || [],
     overrides,
@@ -78,6 +88,7 @@ export async function handleDashboardData(env, daysParam) {
     qa_history: qaHistory,
     latest_context: {
       date: latestCtx.date || null,
+      alerts: Array.isArray(latestCtx.alerts) ? latestCtx.alerts : [],
       ai_advice: latestCtx.ai_advice || "",
       zones_text: latestCtx.zones_text || "",
       eph_baseline_text: latestCtx.eph_baseline_text || "",
@@ -158,6 +169,22 @@ export async function handleDashboardRoute(request, env, url) {
 
     if (url.pathname === "/api/dashboard" && request.method === "GET") {
       return handleDashboardData(env, url.searchParams.get("days"));
+    }
+
+    if (url.pathname === "/api/dashboard/metric" && request.method === "GET") {
+      const targetDate = String(url.searchParams.get("date") || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+        return jsonResponse({ ok: false, error: "請提供有效 YYYY-MM-DD 日期" }, 400);
+      }
+      const row = await env.COACH_DB.prepare(
+        "SELECT date, primary_title, primary_dist_km, day_run_km, primary_ep, primary_eph, hrv, rhr, sleep_score, body_battery_wake, acwr, ai_summary FROM daily_metrics WHERE date = ?1"
+      )
+        .bind(targetDate)
+        .first();
+      if (!row) {
+        return jsonResponse({ ok: false, error: "找不到該日期的歸檔紀錄" }, 404);
+      }
+      return jsonResponse({ ok: true, metric: row });
     }
 
     if (url.pathname === "/api/dashboard/races" && request.method === "POST") {
@@ -306,7 +333,7 @@ export async function handleDashboardRoute(request, env, url) {
     if (url.pathname === "/api/dashboard/strategy" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const selector = String(body.race_date || body.title || "").trim();
-      const strategy = await generateRaceStrategyText(env, selector);
+      const strategy = await generateRaceStrategyText(env, selector, Boolean(body.refresh));
       return jsonResponse({ ok: true, strategy });
     }
 

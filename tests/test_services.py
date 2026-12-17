@@ -3,10 +3,12 @@ import os
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
+import requests
 
 import _test_helpers  # noqa: F401
 import ai_service
 import chart_service
+import http_client
 import notifier
 import weather_service
 
@@ -208,6 +210,15 @@ class TestChartService(unittest.TestCase):
             self.assertTrue(ok)
             self.assertTrue(os.path.exists(out_path))
             self.assertGreater(os.path.getsize(out_path), 1000)
+
+    def test_http_client_retries_transient_503_and_exception(self):
+        fail_resp = MagicMock(status_code=503)
+        ok_resp = MagicMock(status_code=200)
+        fn = MagicMock(side_effect=[requests.Timeout("t"), fail_resp, ok_resp])
+        with patch.object(http_client.time, "sleep"):
+            res = http_client.request_with_retry(fn, "https://example.com", retries=2, backoff_seconds=0.1)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(fn.call_count, 3)
 
 
 if __name__ == '__main__':

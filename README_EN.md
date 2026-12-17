@@ -269,9 +269,10 @@ AI_Coach/
 │   ├── tests/worker.test.mjs    # Node built-in test runner suite (incl. shared VDOT/clean vectors)
 │   └── src/
 │       ├── worker.js            # Edge Worker router (/health, /apple-touch-icon.png, /api/ingest, /api/bootstrap, /tg/webhook)
-│       ├── dashboard.js         # Private training cockpit UI (zero-CDN dark theme, 12-week mileage bar chart, SVG charts & Q&A restore)
-│       ├── lib/                 # db.js, gemini.js (multi-turn memory/strategy), telegram.js, utils.js, icon_png.js
-│       └── routes/              # dashboard_api.js (Magic Link auth & cockpit REST endpoints)
+│       ├── dashboard.js         # Private training cockpit composer (loads src/views/*)
+│       ├── views/               # auth_views.js, dashboard_css.js, dashboard_script.js
+│       ├── lib/                 # db.js, gemini.js (native multi-turn/6h cache), telegram.js, utils.js, icon_png.js
+│       └── routes/              # dashboard_api.js (Magic Link auth, cockpit APIs & lazy metric details)
 ├── scripts/
 │   └── legacy/
 │       └── test_garmin_calendar.py # [Archived] Legacy credential-based calendar diagnostic script
@@ -285,8 +286,10 @@ AI_Coach/
 │   └── test_main_flow.py        # Main workflow & weekly/smart-alert integration tests
 ├── requirements.txt             # Pinned compatible Python dependencies
 ├── config.py                    # Manages Secrets environment variables & runner settings
+├── http_client.py               # Shared HTTP retry helper with backoff for transient errors
 ├── metrics_utils.py             # VDOT, decoupling %, ACWR, EP/EPH, alerts & weekly digest math
 ├── format_utils.py              # Telegram report, lap, recovery & AI text formatters
+├── report_builder.py            # Daily report text builder, day_run_km & Edge ingest payload helper
 ├── utils.py                     # Backward-compatible facade re-exporting metrics & formatters
 ├── edge_service.py              # Cloudflare Edge Worker /api/bootstrap & /api/ingest sync client
 ├── weather_service.py           # Open-Meteo API historical weather ingestion module
@@ -297,7 +300,7 @@ AI_Coach/
 ├── garmin_races.py              # Race target parsing (target_time), merging & sorting
 ├── garmin_service.py            # Backward-compatible facade re-exporting auth / metrics / races
 ├── ai_service.py                # Gemini AI dynamic scanner, failover & periodized coaching
-├── main.py                      # Main orchestration engine (GitHub Actions entry point)
+├── main.py                      # Main orchestration engine (ThreadPoolExecutor parallel fetch)
 ├── races.json                   # Target races config file (standalone mode / initial D1 seed)
 ├── races.example.json           # Example target races config file
 ├── .gitignore                   # Git exclusion rules

@@ -270,9 +270,10 @@ AI_Coach/
 │   ├── tests/worker.test.mjs    # Node.js 內建 test runner 驗證套件 (含共用 VDOT/淨化夾具)
 │   └── src/
 │       ├── worker.js            # Edge Worker 入口路由 (/health, /apple-touch-icon.png, /api/ingest, /api/bootstrap, /tg/webhook)
-│       ├── dashboard.js         # 私人訓練戰情室 UI (零外部依賴深色儀表板、近 12 週跑量柱狀圖、SVG 互動趨勢圖與 Q&A 對話還原)
-│       ├── lib/                 # db.js, gemini.js (多輪記憶/策略), telegram.js, utils.js, icon_png.js
-│       └── routes/              # dashboard_api.js (Magic Link 驗證與戰情室 API)
+│       ├── dashboard.js         # 私人訓練戰情室 UI 組合入口 (呼叫 src/views/*)
+│       ├── views/               # auth_views.js, dashboard_css.js, dashboard_script.js
+│       ├── lib/                 # db.js, gemini.js (多輪原生對話/6h 策略快取), telegram.js, utils.js, icon_png.js
+│       └── routes/              # dashboard_api.js (Magic Link 驗證與戰情室 API / 單日詳情懶載)
 ├── scripts/
 │   └── legacy/
 │       └── test_garmin_calendar.py # [歸檔] 舊版帳密登入行事曆與課表診斷腳本
@@ -286,8 +287,10 @@ AI_Coach/
 │   └── test_main_flow.py        # 主流程與週報／預警整合測試
 ├── requirements.txt             # 相依套件與相容版本定義
 ├── config.py                    # 集中管理 Secrets 環境變數與跑者個人化參數
+├── http_client.py               # 共用 HTTP 請求有限次退避重試輔助模組
 ├── metrics_utils.py             # VDOT 跑力、有氧解耦率、ACWR、EP/EPH、預警與週報演算法
 ├── format_utils.py              # Telegram 報表、分圈、恢復指標與 AI 文本格式化／淨化
+├── report_builder.py            # 日報上下文組裝、單日總跑量計算與 Edge 上傳載荷建構
 ├── utils.py                     # 向下相容匯出介面 (整合 metrics_utils 與 format_utils)
 ├── edge_service.py              # Cloudflare Edge Worker /api/bootstrap & /api/ingest 雙向同步客戶端
 ├── weather_service.py           # Open-Meteo 氣象 API 連線與歷史小時氣候模組
@@ -298,7 +301,7 @@ AI_Coach/
 ├── garmin_races.py              # 目標賽事讀取、target_time 解析、去重與日期排序
 ├── garmin_service.py            # Garmin 服務向下相容整合門面 (整合 auth / metrics / races)
 ├── ai_service.py                # Gemini AI 模型動態掃描、備賽週期判讀與每日具體訓練菜單開立
-├── main.py                      # 系統主協調調度核心引擎（GitHub Actions 執行入口點）
+├── main.py                      # 系統主協調調度核心引擎（ThreadPoolExecutor 並行擷取與主流程控制）
 ├── races.json                   # 目標賽事設定檔（供單機模式或初次同步 D1 讀取）
 ├── races.example.json           # 目標賽事設定範例檔
 ├── .gitignore                   # Git 排除清單（忽略敏感檔案、快取、虛擬環境與本機記錄）

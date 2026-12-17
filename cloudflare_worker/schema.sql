@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS daily_metrics (
     run_km_28d_avg REAL,
     primary_title TEXT,
     primary_dist_km REAL,
+    day_run_km REAL,
     primary_ep REAL,
     primary_eph REAL,
     ai_summary TEXT,

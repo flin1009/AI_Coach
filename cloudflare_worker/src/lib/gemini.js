@@ -16,6 +16,8 @@ import {
 
 const QA_HISTORY_TTL_SEC = 14400; // 4 hours
 const QA_HISTORY_MAX_TURNS = 4;
+const STRATEGY_CACHE_TTL_SEC = 21600; // 6 hours
+const GEMINI_TIMEOUT_MS = 12000;
 
 export async function resolveGeminiModels(env, geminiKey, syncedModels) {
   const clean = (list) =>
@@ -60,23 +62,28 @@ export async function resolveGeminiModels(env, geminiKey, syncedModels) {
   return fallback;
 }
 
-export async function invokeGeminiPrompt(env, promptText, syncedModels) {
+export async function invokeGeminiPrompt(env, promptOrContents, syncedModels) {
   const geminiKey = getSecret(env, "GEMINI_API_KEY");
   if (!geminiKey) {
     return { ok: false, text: "⚠️ Edge Worker 尚未設定 GEMINI_API_KEY Secret，暫無法線上問答。" };
   }
+  const contents = Array.isArray(promptOrContents)
+    ? promptOrContents
+    : [{ role: "user", parts: [{ text: String(promptOrContents || "") }] }];
   const models = await resolveGeminiModels(env, geminiKey, syncedModels);
   for (const model of models) {
     try {
+      const fetchOpts = {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ contents }),
+      };
+      if (typeof AbortSignal?.timeout === "function") {
+        fetchOpts.signal = AbortSignal.timeout(GEMINI_TIMEOUT_MS);
+      }
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: promptText }] }],
-          }),
-        }
+        fetchOpts
       );
       if (!resp.ok) {
         const errSnippet = await resp.text().catch(() => "");
@@ -87,7 +94,8 @@ export async function invokeGeminiPrompt(env, promptText, syncedModels) {
       const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (reply) return { ok: true, text: cleanAiText(reply), model };
     } catch (err) {
-      logError("gemini_network_error", { model, error: err?.message || String(err) });
+      const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+      logError(isTimeout ? "gemini_timeout" : "gemini_network_error", { model, error: err?.message || String(err) });
     }
   }
   return { ok: false, text: "⚠️ Gemini 暫時繁忙或連線異常，請稍後再試一次。" };
@@ -134,24 +142,32 @@ export async function askGeminiWithContext(env, userQuestion, sessionKey = "defa
   const liveRacesText = (liveRacesRes.results || [])
     .map((r) => `- ${r.race_date}: ${r.title}${r.distance_km ? " | " + r.distance_km + "km" : ""}${r.elevation_gain_m ? " | +" + Math.round(r.elevation_gain_m) + "m" : ""}${r.target_time ? " | 目標 " + r.target_time : ""}`)
     .join("\n");
-  const historyBlock = qaTurns.length
-    ? qaTurns.map((t, i) => `Q${i + 1}: ${t.q}\nA${i + 1}: ${t.a}`).join("\n---\n")
-    : "";
-
   const systemPrompt = [
     `你是跑者的專屬馬拉松與越野 AI 教練，目前時間為台灣時間 ${today}。`,
-    "請根據下方最新訓練遙測上下文、AI 今日已給建議、即時雲端賽事、跑者主觀筆記與近期追問紀錄，直接給出高信號、精簡、可立刻執行的繁體中文回答（純文字，勿用 Markdown ** 粗體或 LaTeX）。",
+    "請根據下方最新訓練遙測上下文、AI 今日已給建議、即時雲端賽事與跑者主觀筆記，直接給出高信號、精簡、可立刻執行的繁體中文回答（純文字，勿用 Markdown ** 粗體或 LaTeX）。",
     pbRow?.value ? `\n【目前雲端設定全馬 PB】${pbRow.value}` : "",
     liveRacesText ? `\n【即時雲端目標賽事（含當日新增/刪除）】\n${liveRacesText}` : "",
     latestCtx.ai_full_text ? `\n【最新訓練遙測上下文 (${latestCtx.date})】\n${latestCtx.ai_full_text}` : "",
     latestCtx.ai_advice ? `\n【今日清晨 AI 已給建議】\n${latestCtx.ai_advice}` : "",
     notesText ? `\n【跑者近期筆記與行程限制】\n${notesText}` : "",
-    historyBlock ? `\n【近期對話追問脈絡】\n${historyBlock}` : "",
   ]
     .filter(Boolean)
     .join("\n");
 
-  const res = await invokeGeminiPrompt(env, `${systemPrompt}\n\n跑者提問：${userQuestion}`, latestCtx.candidate_models);
+  const contents = [];
+  if (qaTurns.length === 0) {
+    contents.push({ role: "user", parts: [{ text: `${systemPrompt}\n\n跑者提問：${userQuestion}` }] });
+  } else {
+    contents.push({ role: "user", parts: [{ text: `${systemPrompt}\n\n跑者提問：${qaTurns[0].q}` }] });
+    contents.push({ role: "model", parts: [{ text: qaTurns[0].a }] });
+    for (let i = 1; i < qaTurns.length; i++) {
+      contents.push({ role: "user", parts: [{ text: qaTurns[i].q }] });
+      contents.push({ role: "model", parts: [{ text: qaTurns[i].a }] });
+    }
+    contents.push({ role: "user", parts: [{ text: String(userQuestion) }] });
+  }
+
+  const res = await invokeGeminiPrompt(env, contents, latestCtx.candidate_models);
   if (res.ok && env.COACH_KV) {
     const nextTurns = [
       ...qaTurns,
@@ -162,7 +178,7 @@ export async function askGeminiWithContext(env, userQuestion, sessionKey = "defa
   return res.text;
 }
 
-export async function generateRaceStrategyText(env, raceSelector = "") {
+export async function generateRaceStrategyText(env, raceSelector = "", forceRefresh = false) {
   const today = getTaipeiDateStr(0);
   const cleanSel = String(raceSelector || "").trim();
   const [racesRes, avgRow, pbRow, notesRes, latestRow] = await Promise.all([
@@ -223,6 +239,25 @@ export async function generateRaceStrategyText(env, raceSelector = "") {
     ? `【目標完賽設定】${targetTime}${targetPace ? "（目標均速 " + targetPace + "）" : ""}`
     : "";
 
+  const cacheKey = `strategy:${target.race_date}:${String(target.title || "").trim().toLowerCase()}`;
+  const cacheSig = JSON.stringify({
+    today,
+    distKm,
+    gainM,
+    targetTime,
+    pbStr,
+    baseEph: baseEph ? baseEph.toFixed(1) : null,
+    latestDate: latestRow?.date || null,
+    notesHash: notesText,
+  });
+  if (!forceRefresh && env.COACH_KV) {
+    const cachedRaw = await env.COACH_KV.get(cacheKey);
+    const cached = safeJsonParse(cachedRaw, null);
+    if (cached && cached.sig === cacheSig && cached.text) {
+      return cached.text;
+    }
+  }
+
   const prompt = [
     `你是跑者的專屬馬拉松與百 K 超馬賽事策略師（今日台灣時間 ${today}）。`,
     "請根據下方目標賽事條件與跑者最新生理／跑力基準，直接產出一份高密度、可實戰執行的純文字繁體中文策略（嚴禁 ** 粗體、### 或 LaTeX，條列請用 •）：",
@@ -240,5 +275,10 @@ export async function generateRaceStrategyText(env, raceSelector = "") {
     .join("\n");
 
   const res = await invokeGeminiPrompt(env, prompt, latestCtx.candidate_models);
+  if (res.ok && env.COACH_KV) {
+    await env.COACH_KV.put(cacheKey, JSON.stringify({ sig: cacheSig, text: res.text }), {
+      expirationTtl: STRATEGY_CACHE_TTL_SEC,
+    });
+  }
   return res.text;
 }

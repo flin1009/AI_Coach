@@ -76,8 +76,8 @@ export async function handleIngest(request, env) {
       `INSERT INTO daily_metrics (
         date, vo2max, fitness_age, rhr, hrv, hrv_status, sleep_score, sleep_hours,
         spo2_avg, body_battery_wake, stress_avg, acwr, run_km_7d, run_km_28d_avg,
-        primary_title, primary_dist_km, primary_ep, primary_eph, ai_summary, updated_at
-      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+        primary_title, primary_dist_km, day_run_km, primary_ep, primary_eph, ai_summary, updated_at
+      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
       ON CONFLICT(date) DO UPDATE SET
         vo2max=excluded.vo2max, fitness_age=excluded.fitness_age, rhr=excluded.rhr,
         hrv=excluded.hrv, hrv_status=excluded.hrv_status, sleep_score=excluded.sleep_score,
@@ -85,7 +85,7 @@ export async function handleIngest(request, env) {
         body_battery_wake=excluded.body_battery_wake, stress_avg=excluded.stress_avg,
         acwr=excluded.acwr, run_km_7d=excluded.run_km_7d, run_km_28d_avg=excluded.run_km_28d_avg,
         primary_title=excluded.primary_title, primary_dist_km=excluded.primary_dist_km,
-        primary_ep=excluded.primary_ep, primary_eph=excluded.primary_eph,
+        day_run_km=excluded.day_run_km, primary_ep=excluded.primary_ep, primary_eph=excluded.primary_eph,
         ai_summary=excluded.ai_summary, updated_at=excluded.updated_at`
     )
       .bind(
@@ -105,6 +105,7 @@ export async function handleIngest(request, env) {
         metrics.run_km_28d_avg ?? null,
         metrics.primary_title ?? null,
         metrics.primary_dist_km ?? null,
+        metrics.day_run_km ?? metrics.primary_dist_km ?? null,
         metrics.primary_ep ?? null,
         metrics.primary_eph ?? null,
         body.ai_advice_summary ?? null,
@@ -145,6 +146,7 @@ export async function handleIngest(request, env) {
     const kvPayload = {
       date: metrics.date || getTaipeiDateStr(),
       candidate_models: Array.isArray(body.candidate_models) ? body.candidate_models : [],
+      alerts: Array.isArray(body.alerts) ? body.alerts.slice(0, 10).map((a) => String(a)) : [],
       ai_full_text: body.ai_full_text || "",
       ai_advice: body.ai_advice || "",
       zones_text: body.zones_text || "",

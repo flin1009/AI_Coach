@@ -489,10 +489,16 @@ def format_eph_baseline(baseline):
 
 
 def _format_race_label(race):
-    """格式化單場賽事名稱與距離摘要"""
+    """格式化單場賽事名稱、距離與原訂目標成績摘要"""
     dist = race.get("distance_km")
     dist_str = f" ({dist}km)" if dist else ""
-    return f"{race['title']}{dist_str}"
+    tgt = str(race.get("target_time") or "").strip()
+    if tgt:
+        pace = _format_target_pace(tgt, dist)
+        tgt_str = f" [目標 {tgt} / 均速 {pace}]" if pace else f" [目標 {tgt}]"
+    else:
+        tgt_str = ""
+    return f"{race['title']}{dist_str}{tgt_str}"
 
 
 def format_yesterday_race_context(activity, yesterday_races):
