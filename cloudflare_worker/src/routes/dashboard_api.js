@@ -14,6 +14,7 @@ import {
   isDashboardAuthorized,
   isSessionCookieValid,
   jsonResponse,
+  normalizeTargetTime,
   safeJsonParse,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SEC,
@@ -24,7 +25,7 @@ export async function handleDashboardData(env, daysParam) {
   const cutoff = getTaipeiDateStr(-days);
   const today = getTaipeiDateStr(0);
 
-  const [metricsRes, racesRes, notesRes, settingsRes, historySummary, ephRes] = await Promise.all([
+  const [metricsRes, racesRes, notesRes, settingsRes, historySummary, ephRes, latestRaw, qaRaw] = await Promise.all([
     env.COACH_DB.prepare(
       `SELECT date, vo2max, fitness_age, rhr, hrv, hrv_status, sleep_score, sleep_hours, spo2_avg,
               body_battery_wake, stress_avg, acwr, run_km_7d, run_km_28d_avg,
@@ -34,7 +35,7 @@ export async function handleDashboardData(env, daysParam) {
       .bind(cutoff)
       .all(),
     env.COACH_DB.prepare(
-      "SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
+      "SELECT race_date AS date, title, distance_km, elevation_gain_m, target_time, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
     )
       .bind(today)
       .all(),
@@ -48,14 +49,22 @@ export async function handleDashboardData(env, daysParam) {
     env.COACH_DB.prepare(
       "SELECT AVG(primary_eph) AS avg_eph FROM (SELECT primary_eph FROM daily_metrics WHERE primary_eph IS NOT NULL ORDER BY date DESC LIMIT 10)"
     ).first(),
+    env.COACH_KV ? env.COACH_KV.get("latest_context") : Promise.resolve(null),
+    env.COACH_KV ? env.COACH_KV.get("qa_history:dashboard") : Promise.resolve(null),
   ]);
 
   const overrides = {};
   for (const row of settingsRes.results || []) {
     overrides[row.key] = row.value;
   }
-  const latestRaw = env.COACH_KV ? await env.COACH_KV.get("latest_context") : null;
   const latestCtx = safeJsonParse(latestRaw, {});
+  let qaHistory = [];
+  if (qaRaw) {
+    try {
+      const parsed = JSON.parse(qaRaw);
+      if (Array.isArray(parsed)) qaHistory = parsed;
+    } catch {}
+  }
 
   return jsonResponse({
     ok: true,
@@ -66,6 +75,7 @@ export async function handleDashboardData(env, daysParam) {
     overrides,
     history_summary: historySummary || {},
     eph_avg: ephRes?.avg_eph ? Number(ephRes.avg_eph) : null,
+    qa_history: qaHistory,
     latest_context: {
       date: latestCtx.date || null,
       ai_advice: latestCtx.ai_advice || "",
@@ -165,6 +175,11 @@ export async function handleDashboardRoute(request, env, url) {
       const gainM = body.elevation_gain_m != null && body.elevation_gain_m !== "" && Number.isFinite(Number(body.elevation_gain_m)) && Number(body.elevation_gain_m) >= 0
         ? Math.round(Number(body.elevation_gain_m))
         : null;
+      const rawTargetTime = body.target_time != null ? String(body.target_time).trim() : "";
+      const targetTime = rawTargetTime ? normalizeTargetTime(rawTargetTime) : null;
+      if (rawTargetTime && !targetTime) {
+        return jsonResponse({ ok: false, error: "目標完賽時間格式請用 H:MM 或 H:MM:SS（例如 3:30:00）" }, 400);
+      }
       if (origDate && origTitle) {
         const origRow = await env.COACH_DB.prepare(
           "SELECT id FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2)) AND deleted = 0"
@@ -195,17 +210,18 @@ export async function handleDashboardRoute(request, env, url) {
         }
         stmts.push(
           env.COACH_DB.prepare(
-            "UPDATE races SET race_date = ?1, title = ?2, distance_km = ?3, elevation_gain_m = ?4, source = 'dashboard', updated_at = ?5 WHERE id = ?6"
-          ).bind(raceDate, title, distKm, gainM, new Date().toISOString(), origRow.id)
+            "UPDATE races SET race_date = ?1, title = ?2, distance_km = ?3, elevation_gain_m = ?4, target_time = ?5, source = 'dashboard', updated_at = ?6 WHERE id = ?7"
+          ).bind(raceDate, title, distKm, gainM, targetTime, new Date().toISOString(), origRow.id)
         );
         await env.COACH_DB.batch(stmts);
-        return jsonResponse({ ok: true, result: { status: "updated", race_date: raceDate, title, distance_km: distKm, elevation_gain_m: gainM } });
+        return jsonResponse({ ok: true, result: { status: "updated", race_date: raceDate, title, distance_km: distKm, elevation_gain_m: gainM, target_time: targetTime } });
       }
       const res = await upsertRaceInD1(env, {
         race_date: raceDate,
         title,
         distance_km: distKm,
         elevation_gain_m: gainM,
+        target_time: targetTime,
         source: "dashboard",
       });
       return jsonResponse({ ok: true, result: res });

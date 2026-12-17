@@ -6,6 +6,7 @@ import {
   calculateVdotPaces,
   cleanAiText,
   formatDurationHm,
+  formatTargetPace,
   getSecret,
   getTaipeiDateStr,
   logError,
@@ -120,7 +121,7 @@ export async function askGeminiWithContext(env, userQuestion, sessionKey = "defa
       .bind(getTaipeiDateStr(-2))
       .all(),
     env.COACH_DB.prepare(
-      "SELECT race_date, title, distance_km, elevation_gain_m FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC LIMIT 10"
+      "SELECT race_date, title, distance_km, elevation_gain_m, target_time FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC LIMIT 10"
     )
       .bind(today)
       .all(),
@@ -131,7 +132,7 @@ export async function askGeminiWithContext(env, userQuestion, sessionKey = "defa
     .map((n) => `- [${n.note_type}] ${n.note_date}${n.until_date ? "~" + n.until_date : ""}: ${n.content}`)
     .join("\n");
   const liveRacesText = (liveRacesRes.results || [])
-    .map((r) => `- ${r.race_date}: ${r.title}${r.distance_km ? " | " + r.distance_km + "km" : ""}${r.elevation_gain_m ? " | +" + Math.round(r.elevation_gain_m) + "m" : ""}`)
+    .map((r) => `- ${r.race_date}: ${r.title}${r.distance_km ? " | " + r.distance_km + "km" : ""}${r.elevation_gain_m ? " | +" + Math.round(r.elevation_gain_m) + "m" : ""}${r.target_time ? " | 目標 " + r.target_time : ""}`)
     .join("\n");
   const historyBlock = qaTurns.length
     ? qaTurns.map((t, i) => `Q${i + 1}: ${t.q}\nA${i + 1}: ${t.a}`).join("\n---\n")
@@ -166,7 +167,7 @@ export async function generateRaceStrategyText(env, raceSelector = "") {
   const cleanSel = String(raceSelector || "").trim();
   const [racesRes, avgRow, pbRow, notesRes, latestRow] = await Promise.all([
     env.COACH_DB.prepare(
-      "SELECT race_date, title, distance_km, elevation_gain_m FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC LIMIT 20"
+      "SELECT race_date, title, distance_km, elevation_gain_m, target_time FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC LIMIT 20"
     )
       .bind(today)
       .all(),
@@ -216,11 +217,18 @@ export async function generateRaceStrategyText(env, raceSelector = "") {
     ? `【目前恢復與負荷 (${latestRow.date})】ACWR ${latestRow.acwr ?? "-"} | HRV ${latestRow.hrv ?? "-"}ms | RHR ${latestRow.rhr ?? "-"}bpm | 睡眠 ${latestRow.sleep_score ?? "-"} | 電量 ${latestRow.body_battery_wake ?? "-"}%`
     : "";
 
+  const targetTime = target.target_time ? String(target.target_time).trim() : null;
+  const targetPace = targetTime && distKm ? formatTargetPace(targetTime, distKm) : null;
+  const targetLine = targetTime
+    ? `【目標完賽設定】${targetTime}${targetPace ? "（目標均速 " + targetPace + "）" : ""}`
+    : "";
+
   const prompt = [
     `你是跑者的專屬馬拉松與百 K 超馬賽事策略師（今日台灣時間 ${today}）。`,
     "請根據下方目標賽事條件與跑者最新生理／跑力基準，直接產出一份高密度、可實戰執行的純文字繁體中文策略（嚴禁 ** 粗體、### 或 LaTeX，條列請用 •）：",
     `【目標賽事】${target.race_date}（倒數 ${daysLeft} 天）| ${target.title}`,
     `【賽道規格】距離：${distKm != null ? distKm + " km" : "未填"} | 總爬升：+${Math.round(gainM)} m${ep ? " | 耗力指數 " + ep + " EP" : ""}`,
+    targetLine,
     baseEph ? `【山路實測基準】近 ${avgRow.cnt} 場平均 ${baseEph.toFixed(1)} EPH${estTime ? " → 推估完賽約 " + estTime : ""}` : "【山路實測基準】尚無足夠 EPH 紀錄",
     `【全馬基準 PB】${pbStr}${vdot ? ` (VDOT ${vdot.vdot} | E ${vdot.e_fast}~${vdot.e_slow} | M ${vdot.m})` : ""}`,
     readinessLine,

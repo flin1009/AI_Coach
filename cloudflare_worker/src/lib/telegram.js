@@ -242,7 +242,7 @@ export async function handleTelegramUpdate(update, env, origin = "") {
   if (cmd === "/races") {
     const minDate = getTaipeiDateStr(0);
     const { results } = await env.COACH_DB.prepare(
-      "SELECT race_date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
+      "SELECT race_date, title, distance_km, elevation_gain_m, target_time, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
     )
       .bind(minDate)
       .all();
@@ -256,7 +256,8 @@ export async function handleTelegramUpdate(update, env, origin = "") {
       const days = Math.round((new Date(`${r.race_date}T00:00:00Z`).getTime() - todayMs) / 86400000);
       const dist = r.distance_km != null ? `${r.distance_km}km` : "未填距離";
       const gain = r.elevation_gain_m != null ? ` | +${Math.round(r.elevation_gain_m)}m` : "";
-      lines.push(`• ${r.race_date} (倒數 ${days} 天) ${r.title} | ${dist}${gain}`);
+      const tgt = r.target_time ? ` | 目標 ${r.target_time}` : "";
+      lines.push(`• ${r.race_date} (倒數 ${days} 天) ${r.title} | ${dist}${gain}${tgt}`);
     }
     await sendTelegramMessage(env, chatId, lines.join("\n"));
     return;

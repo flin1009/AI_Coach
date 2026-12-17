@@ -217,7 +217,7 @@ $$
 * **走勢圖視覺化**：於各公里配速心率雙軸走勢圖自動標繪半程分割線 (Halfway Split) 與解耦漂移數據徽章；面對全馬 42+ 圈會自動調整 X 軸刻度密度並裁剪極端慢速尾圈，確保曲線清晰不重疊。
 
 ### 7. 🏆 目標賽事倒數、昨日賽事復盤與賽後恢復週期 (Race Target & Recovery)
-* **多元目標賽事來源 (`races.json` / `TARGET_RACES`)**：因為 Garmin 官方 Personal API 未開放行事曆端點，系統優先讀取專案根目錄 [`races.json`](races.json) 與 `TARGET_RACES` Secret（支援 `YYYY-MM-DD|賽事名稱|距離km` 純文字或 JSON 格式，並仍相容舊版 Garmin 行事曆），自動追蹤未來三個月（90 天內）目標賽事與近 7 日剛完賽賽事。
+* **多元目標賽事來源 (`races.json` / `TARGET_RACES` / Dashboard)**：因為 Garmin 官方 Personal API 未開放行事曆端點，系統優先讀取專案根目錄 [`races.json`](races.json) 與 `TARGET_RACES` Secret（支援 `YYYY-MM-DD|賽事名稱|距離km|目標時間` 純文字或 JSON 格式，並支援 Dashboard 互動管理 `target_time` 目標成績與目標均速換算），自動追蹤未來三個月（90 天內）目標賽事與近 7 日剛完賽賽事。
 * **昨日賽事日關聯 & 7 日賽後恢復保護**：隔天（D+1）分析昨日比賽時自動帶入賽事名稱與距離進行正式賽事復盤；賽後第 2～7 天（D+2 ~ D+7）持續保留「近期剛完賽目標賽事」脈絡，避免休整日或恢復期過早開出高強度課表。
 * **倒數週數與里程卡片**：於 Telegram 日報以清楚卡片呈現 `🚩 2027-01-10 (倒數 27 天 (約 3 週)) Kaohsiung Fubon Marathon | 42.2km`（無賽事時自動優雅隱藏，不佔版面）。
 * **備賽週期判讀與每日具體菜單**：Gemini AI 自動根據賽事倒數天數/週數，識別跑者當前處於何種備賽階段（基礎耐力期、專項速度期、高峰期、賽前減量期 Taper），結合近期的 ACWR 急性與慢性負荷比、今日生理恢復狀況與丹尼爾 VDOT 靶心配速，為跑者量身開立「**每日具體訓練菜單**」（指定訓練目的 E/M/T/I/R、預計公里數、精確靶心配速範圍與暖身收操指引）。系統更**智慧識別平日與週末**：平日開立基準核心課表並同時提供「晨跑族（動態熱身/空腹燃脂）vs. 夜跑族（能量儲備/壓力調控）」二擇一指南；週末則動態附上「下午起跑（首選）、晨間起跑（賽事模擬）、晚間起跑（短平快）」之 3 大起跑時段微調指南！
@@ -269,27 +269,34 @@ AI_Coach/
 │   ├── wrangler.example.jsonc   # 開源 Fork 範本 (含 D1/KV 佔位符)
 │   ├── tests/worker.test.mjs    # Node.js 內建 test runner 驗證套件 (含共用 VDOT/淨化夾具)
 │   └── src/
-│       ├── worker.js            # Edge Worker 入口路由 (/health, /api/ingest, /api/bootstrap, /tg/webhook)
-│       ├── dashboard.js         # 私人訓練戰情室 UI (零外部依賴深色儀表板 + SVG 互動趨勢圖)
-│       ├── lib/                 # db.js, gemini.js (多輪記憶/策略), telegram.js, utils.js
+│       ├── worker.js            # Edge Worker 入口路由 (/health, /apple-touch-icon.png, /api/ingest, /api/bootstrap, /tg/webhook)
+│       ├── dashboard.js         # 私人訓練戰情室 UI (零外部依賴深色儀表板、近 12 週跑量柱狀圖、SVG 互動趨勢圖與 Q&A 對話還原)
+│       ├── lib/                 # db.js, gemini.js (多輪記憶/策略), telegram.js, utils.js, icon_png.js
 │       └── routes/              # dashboard_api.js (Magic Link 驗證與戰情室 API)
 ├── scripts/
 │   └── legacy/
 │       └── test_garmin_calendar.py # [歸檔] 舊版帳密登入行事曆與課表診斷腳本
 ├── tests/
+│   ├── _test_helpers.py         # 測試共用環境初始化與 Stub 設定
 │   ├── shared_vectors.json      # Python 與 Cloudflare Worker 共用公式驗證測資
 │   ├── test_shared_vectors.py   # 共用公式與前日處方格式化測試
-│   └── test_ai_coach.py         # 完整離線單元測試套件 (Mock Garmin/AI/Weather/Charts/Edge)
+│   ├── test_config_and_utils.py # 設定與指標／格式化單元測試
+│   ├── test_garmin_service.py   # Garmin API 認證、.FIT 與賽事單元測試
+│   ├── test_services.py         # Weather、AI、Notifier 與圖表模組測試
+│   └── test_main_flow.py        # 主流程與週報／預警整合測試
 ├── requirements.txt             # 相依套件與相容版本定義
 ├── config.py                    # 集中管理 Secrets 環境變數與跑者個人化參數
 ├── metrics_utils.py             # VDOT 跑力、有氧解耦率、ACWR、EP/EPH、預警與週報演算法
 ├── format_utils.py              # Telegram 報表、分圈、恢復指標與 AI 文本格式化／淨化
 ├── utils.py                     # 向下相容匯出介面 (整合 metrics_utils 與 format_utils)
-├── edge_service.py              # Cloudflare Edge Worker /api/bootstrap 與 /api/ingest 雙向同步客戶端
+├── edge_service.py              # Cloudflare Edge Worker /api/bootstrap & /api/ingest 雙向同步客戶端
 ├── weather_service.py           # Open-Meteo 氣象 API 連線與歷史小時氣候模組
 ├── chart_service.py             # 專業運動遙測儀表板圖表繪製模組 (Matplotlib 深色高科技風格)
 ├── notifier.py                  # Telegram 機器人訊息分段推播 (條件切分+字數防護) 與高清圖檔發送
-├── garmin_service.py            # Garmin Personal API Key 認證、.FIT 解析、生理/睡眠與賽事調閱
+├── garmin_auth.py               # Garmin Personal API Key 認證、Token 備援與 .FIT 檔案解析
+├── garmin_metrics.py            # Garmin 活動、HRV、睡眠、VO2 Max 趨勢與生理恢復指標擷取
+├── garmin_races.py              # 目標賽事讀取、target_time 解析、去重與日期排序
+├── garmin_service.py            # Garmin 服務向下相容整合門面 (整合 auth / metrics / races)
 ├── ai_service.py                # Gemini AI 模型動態掃描、備賽週期判讀與每日具體訓練菜單開立
 ├── main.py                      # 系統主協調調度核心引擎（GitHub Actions 執行入口點）
 ├── races.json                   # 目標賽事設定檔（供單機模式或初次同步 D1 讀取）

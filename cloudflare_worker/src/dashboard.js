@@ -72,6 +72,7 @@ export function renderDashboardHtml() {
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <title>AI_Coach 私人訓練戰情室</title>
   <style>
@@ -216,6 +217,11 @@ export function renderDashboardHtml() {
       </div>
     </section>
 
+    <section class="panel">
+      <h2><span>📊 近 12 週跑量趨勢（含 &gt;10% 增幅警戒）</span><span class="badge" id="weeklyWarnBadge">-</span></h2>
+      <div class="chart-box" id="weeklyBarChart"></div>
+    </section>
+
     <section class="grid-2">
       <div class="panel">
         <h2><span>💬 向 AI 教練即時提問</span><button type="button" id="askClearBtn" class="ghost">清除記憶</button></h2>
@@ -251,6 +257,7 @@ export function renderDashboardHtml() {
           <input type="text" name="title" placeholder="賽事名稱" required />
           <input type="number" name="distance_km" step="0.1" min="0.1" placeholder="距離 (km)" />
           <input type="number" name="elevation_gain_m" step="1" min="0" placeholder="爬升 (m，選填)" />
+          <input type="text" name="target_time" placeholder="目標成績 (如 3:30:00，選填)" />
           <button type="submit" class="primary" id="raceSubmitBtn">新增／更新賽事</button>
           <button type="button" id="raceCancelEditBtn" style="display:none;">取消編輯</button>
         </form>
@@ -407,7 +414,8 @@ export function renderDashboardHtml() {
           const y = yAt(val).toFixed(1);
           d += (d === "" ? "M" : "L") + x + "," + y;
           const tipText = r.date + "\\n" + s.label + ": " + Number(val).toFixed(s.decimals ?? 1) + (s.unit || "");
-          dotsSvg += '<circle cx="' + x + '" cy="' + y + '" r="4.2" fill="' + s.color + '" stroke="#0b1120" stroke-width="1.3" style="cursor:pointer" data-tip="' + esc(tipText) + '"/>';
+          dotsSvg += '<circle cx="' + x + '" cy="' + y + '" r="4.2" fill="' + s.color + '" stroke="#0b1120" stroke-width="1.3" pointer-events="none"/>';
+          dotsSvg += '<circle cx="' + x + '" cy="' + y + '" r="13" fill="transparent" style="cursor:pointer" data-tip="' + esc(tipText) + '"/>';
         });
         if (d) pathsSvg += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
       });
@@ -444,11 +452,108 @@ export function renderDashboardHtml() {
         window.__aiCoachTipBound = true;
         document.addEventListener("click", () => { tip.style.display = "none"; });
       }
-      el.querySelectorAll("circle[data-tip]").forEach((c) => {
+      el.querySelectorAll("[data-tip]").forEach((c) => {
         c.addEventListener("mouseenter", (ev) => showDotTip(c, ev));
         c.addEventListener("mouseleave", () => { tip.style.display = "none"; });
         c.addEventListener("click", (ev) => { ev.stopPropagation(); showDotTip(c, ev); });
       });
+    }
+
+    function bindChartTips(el) {
+      const showTip = (c, ev) => {
+        const rect = c.getBoundingClientRect();
+        const cx = (ev && typeof ev.clientX === "number" && ev.clientX > 0) ? ev.clientX : rect.left + rect.width / 2;
+        const cy = (ev && typeof ev.clientY === "number" && ev.clientY > 0) ? ev.clientY : rect.top;
+        tip.textContent = c.getAttribute("data-tip");
+        tip.style.display = "block";
+        tip.style.left = Math.max(8, Math.min(window.innerWidth - 200, cx + 10)) + "px";
+        tip.style.top = Math.max(10, cy - 46) + "px";
+      };
+      if (!window.__aiCoachTipBound) {
+        window.__aiCoachTipBound = true;
+        document.addEventListener("click", () => { tip.style.display = "none"; });
+      }
+      el.querySelectorAll("[data-tip]").forEach((c) => {
+        c.addEventListener("mouseenter", (ev) => showTip(c, ev));
+        c.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+        c.addEventListener("click", (ev) => { ev.stopPropagation(); showTip(c, ev); });
+      });
+    }
+
+    function renderWeeklyBarChart(rows) {
+      const el = $("weeklyBarChart");
+      const badge = $("weeklyWarnBadge");
+      if (!Array.isArray(rows) || rows.length === 0) {
+        el.innerHTML = '<div style="color:#64748b;font-size:0.85rem;padding:48px 0;text-align:center;">尚無足夠週跑量資料</div>';
+        badge.textContent = "-";
+        badge.className = "badge";
+        return;
+      }
+      // Group metrics into Mon..Sun weeks using Monday snapshot's exact run_km_7d (covering prior Mon..Sun) or fallback sum of primary_dist_km
+      const weeksMap = new Map();
+      const sorted = rows.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      for (const r of sorted) {
+        if (!r.date) continue;
+        const dt = new Date(r.date + "T00:00:00Z");
+        const day = dt.getUTCDay(); // 0=Sun, 1=Mon
+        if (day === 1 && r.run_km_7d != null) {
+          const sun = new Date(dt.getTime() - 86400000);
+          const key = sun.toISOString().slice(0, 10);
+          weeksMap.set(key, { weekEnd: key, km: Number(r.run_km_7d), exact: true });
+        }
+        const offsetToSun = day === 0 ? 0 : 7 - day;
+        const sunDate = new Date(dt.getTime() + offsetToSun * 86400000).toISOString().slice(0, 10);
+        const cur = weeksMap.get(sunDate);
+        if (!cur || !cur.exact) {
+          const prevKm = cur ? cur.km : 0;
+          weeksMap.set(sunDate, { weekEnd: sunDate, km: prevKm + Number(r.primary_dist_km || 0), exact: false });
+        }
+      }
+      const weeks = [...weeksMap.values()].sort((a, b) => a.weekEnd.localeCompare(b.weekEnd)).slice(-12);
+      if (weeks.length === 0) {
+        el.innerHTML = '<div style="color:#64748b;font-size:0.85rem;padding:48px 0;text-align:center;">尚無足夠週跑量資料</div>';
+        badge.textContent = "-";
+        badge.className = "badge";
+        return;
+      }
+      const maxKm = Math.max(10, ...weeks.map((w) => w.km)) * 1.15;
+      const W = 720, H = 200, padL = 42, padR = 16, padT = 22, padB = 28;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const step = plotW / weeks.length;
+      const barW = Math.min(36, step * 0.62);
+      let barsSvg = "";
+      let lastWow = null;
+      weeks.forEach((w, i) => {
+        const prev = i > 0 ? weeks[i - 1] : null;
+        const wow = prev && prev.km > 0 ? ((w.km - prev.km) / prev.km) * 100 : null;
+        if (wow != null) lastWow = wow;
+        const isWarn = wow != null && wow > 10;
+        const barColor = isWarn ? "#f59e0b" : "#38bdf8";
+        const bh = Math.max(2, (w.km / maxKm) * plotH);
+        const x = padL + i * step + (step - barW) / 2;
+        const y = padT + plotH - bh;
+        const tipMsg = "週止 " + w.weekEnd + "\\n跑量: " + w.km.toFixed(1) + " km" + (wow != null ? "\\n較前週: " + (wow >= 0 ? "+" : "") + wow.toFixed(0) + "%" + (isWarn ? " ⚠️ >10%" : "") : "");
+        barsSvg += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="4" fill="' + barColor + '" opacity="0.88"/>';
+        barsSvg += '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (y - 5).toFixed(1) + '" text-anchor="middle" fill="' + (isWarn ? "#fde68a" : "#cbd5e1") + '" font-size="10">' + w.km.toFixed(0) + (isWarn ? "⚠" : "") + '</text>';
+        barsSvg += '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" fill="#64748b" font-size="10">' + esc(w.weekEnd.slice(5)) + '</text>';
+        barsSvg += '<rect x="' + (padL + i * step).toFixed(1) + '" y="' + padT + '" width="' + step.toFixed(1) + '" height="' + plotH + '" fill="transparent" style="cursor:pointer" data-tip="' + esc(tipMsg) + '"/>';
+      });
+      const latestW = weeks[weeks.length - 1];
+      if (lastWow != null) {
+        badge.textContent = "最新 " + latestW.km.toFixed(1) + "km (" + (lastWow >= 0 ? "+" : "") + lastWow.toFixed(0) + "%)";
+        badge.className = "badge " + (lastWow > 10 ? "hot" : "ok");
+      } else {
+        badge.textContent = "最新 " + latestW.km.toFixed(1) + "km";
+        badge.className = "badge";
+      }
+      el.innerHTML =
+        '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' +
+        '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + plotH) + '" stroke="#334155" stroke-width="1"/>' +
+        '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="#334155" stroke-width="1"/>' +
+        '<text x="' + (padL - 5) + '" y="' + (padT + 8) + '" text-anchor="end" fill="#94a3b8" font-size="10">' + maxKm.toFixed(0) + '</text>' +
+        '<text x="' + (padL - 5) + '" y="' + (padT + plotH) + '" text-anchor="end" fill="#94a3b8" font-size="10">0</text>' +
+        barsSvg + '</svg>';
+      bindChartTips(el);
     }
 
     function renderChartPanel(containerId, legendId, rows, series, opts = {}) {
@@ -563,6 +668,16 @@ export function renderDashboardHtml() {
         { key: "primary_ep", label: "單場 EP", color: "#f59e0b", decimals: 1 },
         { key: "primary_eph", label: "爬坡 EPH", legendLabel: "爬坡效率 EPH", color: "#22c55e", decimals: 1 },
       ]);
+      renderWeeklyBarChart(metrics);
+
+      const qaBox = $("qaHistory");
+      const qaItems = Array.isArray(d.qa_history) ? d.qa_history : [];
+      if (qaItems.length > 0) {
+        qaBox.innerHTML = qaItems.map((t) =>
+          '<div class="qa-msg qa-q">' + esc(t.q) + '</div><div class="qa-msg qa-a">' + esc(t.a) + '</div>'
+        ).join("");
+        qaBox.scrollTop = qaBox.scrollHeight;
+      }
 
       const ctx = d.latest_context || {};
       $("ctxDateBadge").textContent = ctx.date || "-";
@@ -588,11 +703,23 @@ export function renderDashboardHtml() {
               const hh = Math.floor(totalMins / 60), mm = totalMins % 60;
               est = " | 預估 ~" + hh + "h" + String(mm).padStart(2, "0") + "m";
             }
+            const tgt = r.target_time ? String(r.target_time).trim() : "";
+            let tgtLabel = "";
+            if (tgt) {
+              let paceStr = "";
+              if (dist) {
+                const tp = tgt.split(":").map(Number);
+                const tSec = tp.length === 2 ? (tp[0] * 3600 + tp[1] * 60) : (tp[0] * 3600 + tp[1] * 60 + tp[2]);
+                const spk = Math.round(tSec / dist);
+                paceStr = " (" + Math.floor(spk / 60) + ":" + String(spk % 60).padStart(2, "0") + "/km)";
+              }
+              tgtLabel = " | 目標 " + tgt + paceStr;
+            }
             return '<div class="item"><div class="item-main"><div class="item-title">🚩 ' + esc(r.date) + ' · ' + esc(r.title) + '</div><div class="item-meta">倒數 ' + days + ' 天' +
-              (dist ? ' | ' + dist + 'km' : '') + (gain ? ' | +' + Math.round(gain) + 'm' : '') + (ep ? ' (EP ' + ep + ')' : '') + esc(est) +
+              (dist ? ' | ' + dist + 'km' : '') + (gain ? ' | +' + Math.round(gain) + 'm' : '') + (ep ? ' (EP ' + ep + ')' : '') + esc(tgtLabel) + esc(est) +
               ' [' + esc(r.source || "manual") + ']</div></div><div class="item-actions">' +
               '<button type="button" class="ghost plan-race" data-date="' + esc(r.date) + '" data-title="' + esc(r.title) + '">🧭 策略</button>' +
-              '<button type="button" class="btn-sm edit-race" data-date="' + esc(r.date) + '" data-title="' + esc(r.title) + '" data-dist="' + (dist ?? "") + '" data-gain="' + (gain ?? "") + '">✏️ 編輯</button>' +
+              '<button type="button" class="btn-sm edit-race" data-date="' + esc(r.date) + '" data-title="' + esc(r.title) + '" data-dist="' + (dist ?? "") + '" data-gain="' + (gain ?? "") + '" data-target="' + esc(tgt) + '">✏️ 編輯</button>' +
               '<button type="button" class="danger del-race" data-date="' + esc(r.date) + '" data-title="' + esc(r.title) + '">刪除</button></div></div>';
           }).join("");
 
@@ -681,6 +808,7 @@ export function renderDashboardHtml() {
         title: fd.get("title"),
         distance_km: fd.get("distance_km") !== "" ? Number(fd.get("distance_km")) : null,
         elevation_gain_m: fd.get("elevation_gain_m") !== "" ? Number(fd.get("elevation_gain_m")) : null,
+        target_time: String(fd.get("target_time") || "").trim() || null,
       };
       try {
         await apiFetch("/api/dashboard/races", { method: "POST", body: JSON.stringify(body) });
@@ -833,6 +961,7 @@ export function renderDashboardHtml() {
         f.querySelector('input[name="title"]').value = editRace.dataset.title || "";
         f.querySelector('input[name="distance_km"]').value = editRace.dataset.dist || "";
         f.querySelector('input[name="elevation_gain_m"]').value = editRace.dataset.gain || "";
+        f.querySelector('input[name="target_time"]').value = editRace.dataset.target || "";
         $("raceSubmitBtn").textContent = "更新賽事";
         $("raceCancelEditBtn").style.display = "inline-block";
         f.scrollIntoView({ behavior: "smooth", block: "center" });

@@ -213,7 +213,7 @@ $$
 * **Telemetry Visualization**: Automatically plots purple halfway split lines and decoupling badges on dual-axis trend charts, with adaptive X-axis ticks for 42+ marathon laps and IQR pace clamping for outlier cooldown/tail laps.
 
 ### 7. 🏆 Race Countdown, D-1 Race Debrief & Post-Race Recovery
-* **Flexible Race Target Sources (`races.json` / `TARGET_RACES`)**: Since Garmin's official Personal API does not expose calendar endpoints, the system prioritizes [`races.json`](races.json) and the `TARGET_RACES` Secret (`YYYY-MM-DD|Title|Distance_km` or JSON, while still supporting legacy Garmin calendar fallback) to track races within the next 90 days and past 7 days.
+* **Flexible Race Target Sources (`races.json` / `TARGET_RACES` / Dashboard)**: Since Garmin's official Personal API does not expose calendar endpoints, the system prioritizes [`races.json`](races.json) and the `TARGET_RACES` Secret (`YYYY-MM-DD|Title|Distance_km|Target_Time` or JSON, plus interactive `target_time` goal/pace calculation on the Dashboard) to track races within the next 90 days and past 7 days.
 * **D-1 Race Attribution & 7-Day Recovery Guard**: On D+1, links yesterday's race name and distance directly into the AI prompt; on D+2 through D+7, carries recent race context into both active and rest-day reports so the coach prioritizes progressive post-race recovery.
 * **Race Countdown Cards**: Displays badges like `🚩 2027-01-10 (27 Days to go (~3 Weeks)) Kaohsiung Fubon Marathon | 42.2km`.
 * **Periodization & Adaptive Menu**: Identifies current training phase (Base, Specific Prep, Peak, Taper) and formulates a specific daily menu.
@@ -268,17 +268,21 @@ AI_Coach/
 │   ├── wrangler.example.jsonc   # Template for forks (placeholder D1/KV IDs)
 │   ├── tests/worker.test.mjs    # Node built-in test runner suite (incl. shared VDOT/clean vectors)
 │   └── src/
-│       ├── worker.js            # Edge Worker router (/health, /api/ingest, /api/bootstrap, /tg/webhook)
-│       ├── dashboard.js         # Private training cockpit UI (zero-CDN dark theme + SVG charts)
-│       ├── lib/                 # db.js, gemini.js (multi-turn memory/strategy), telegram.js, utils.js
+│       ├── worker.js            # Edge Worker router (/health, /apple-touch-icon.png, /api/ingest, /api/bootstrap, /tg/webhook)
+│       ├── dashboard.js         # Private training cockpit UI (zero-CDN dark theme, 12-week mileage bar chart, SVG charts & Q&A restore)
+│       ├── lib/                 # db.js, gemini.js (multi-turn memory/strategy), telegram.js, utils.js, icon_png.js
 │       └── routes/              # dashboard_api.js (Magic Link auth & cockpit REST endpoints)
 ├── scripts/
 │   └── legacy/
 │       └── test_garmin_calendar.py # [Archived] Legacy credential-based calendar diagnostic script
 ├── tests/
+│   ├── _test_helpers.py         # Shared bootstrap and stub setup for unit tests
 │   ├── shared_vectors.json      # Shared Python & Worker formula validation vectors
 │   ├── test_shared_vectors.py   # Shared vectors & previous-advice formatting tests
-│   └── test_ai_coach.py         # Offline unit test suite (mocked Garmin/AI/Weather/Charts/Edge)
+│   ├── test_config_and_utils.py # Config, metrics & formatting unit tests
+│   ├── test_garmin_service.py   # Garmin auth, .FIT & race target unit tests
+│   ├── test_services.py         # Weather, AI, notifier & chart service tests
+│   └── test_main_flow.py        # Main workflow & weekly/smart-alert integration tests
 ├── requirements.txt             # Pinned compatible Python dependencies
 ├── config.py                    # Manages Secrets environment variables & runner settings
 ├── metrics_utils.py             # VDOT, decoupling %, ACWR, EP/EPH, alerts & weekly digest math
@@ -288,7 +292,10 @@ AI_Coach/
 ├── weather_service.py           # Open-Meteo API historical weather ingestion module
 ├── chart_service.py             # Professional Matplotlib dark-themed telemetry visualization
 ├── notifier.py                  # Telegram Bot multi-part message & photo delivery
-├── garmin_service.py            # Garmin Personal API Key auth, .FIT parsing, recovery/sleep & races
+├── garmin_auth.py               # Garmin Personal API Key auth, token fallback & .FIT parser
+├── garmin_metrics.py            # Garmin activity, HRV, sleep, VO2 Max & recovery telemetry fetchers
+├── garmin_races.py              # Race target parsing (target_time), merging & sorting
+├── garmin_service.py            # Backward-compatible facade re-exporting auth / metrics / races
 ├── ai_service.py                # Gemini AI dynamic scanner, failover & periodized coaching
 ├── main.py                      # Main orchestration engine (GitHub Actions entry point)
 ├── races.json                   # Target races config file (standalone mode / initial D1 seed)

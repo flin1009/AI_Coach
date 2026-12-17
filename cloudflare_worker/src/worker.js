@@ -11,6 +11,7 @@
  */
 
 import { handleBootstrap, handleIngest } from "./lib/db.js";
+import { APPLE_TOUCH_ICON_B64 } from "./lib/icon_png.js";
 import { handleTelegramUpdate, sendTelegramMessage } from "./lib/telegram.js";
 import { getSecret, jsonResponse, logError, timingSafeEquals } from "./lib/utils.js";
 import { handleDashboardRoute } from "./routes/dashboard_api.js";
@@ -34,7 +35,10 @@ export default {
           display: "standalone",
           background_color: "#0b1120",
           theme_color: "#0b1120",
-          icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
+          icons: [
+            { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+            { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+          ],
         }),
         {
           status: 200,
@@ -44,6 +48,19 @@ export default {
           },
         }
       );
+    }
+
+    if (request.method === "GET" && url.pathname === "/apple-touch-icon.png") {
+      const bin = atob(APPLE_TOUCH_ICON_B64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          "content-type": "image/png",
+          "cache-control": "public, max-age=86400",
+        },
+      });
     }
 
     if (request.method === "GET" && url.pathname === "/icon.svg") {

@@ -132,6 +132,25 @@ export async function isDashboardAuthorized(request, env) {
   return isSessionCookieValid(request, env);
 }
 
+export function normalizeTargetTime(raw) {
+  const clean = String(raw || "").trim();
+  if (!clean) return null;
+  if (!/^\d{1,2}:[0-5]\d(?::[0-5]\d)?$/.test(clean)) return null;
+  const parts = clean.split(":").map(Number);
+  const totalMin = parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 60 + parts[1] + parts[2] / 60;
+  return totalMin >= 10 ? clean : null;
+}
+
+export function formatTargetPace(targetTimeStr, distKm) {
+  const clean = normalizeTargetTime(targetTimeStr);
+  const dist = Number(distKm);
+  if (!clean || !Number.isFinite(dist) || dist <= 0) return null;
+  const parts = clean.split(":").map(Number);
+  const totalSec = parts.length === 2 ? (parts[0] * 3600 + parts[1] * 60) : (parts[0] * 3600 + parts[1] * 60 + parts[2]);
+  const secPerKm = Math.round(totalSec / dist);
+  return `${Math.floor(secPerKm / 60)}:${String(secPerKm % 60).padStart(2, "0")}/km`;
+}
+
 export function parseRaceLines(text) {
   const results = [];
   const rawChunks = String(text || "").split(/[\n;]+/);
@@ -140,7 +159,7 @@ export function parseRaceLines(text) {
     if (!trimmed) continue;
     const parts = trimmed.split("|").map((p) => p.trim());
     if (parts.length < 2) continue;
-    const [raceDate, title, distRaw] = parts;
+    const [raceDate, title, distRaw, targetRaw] = parts;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(raceDate) || !title) continue;
     let distKm = null;
     if (distRaw !== undefined && distRaw !== "") {
@@ -149,7 +168,8 @@ export function parseRaceLines(text) {
         distKm = Math.round(parsed * 10) / 10;
       }
     }
-    results.push({ race_date: raceDate, title, distance_km: distKm });
+    const targetTime = normalizeTargetTime(targetRaw);
+    results.push({ race_date: raceDate, title, distance_km: distKm, target_time: targetTime });
   }
   return results;
 }

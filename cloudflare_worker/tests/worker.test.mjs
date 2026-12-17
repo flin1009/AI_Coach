@@ -40,11 +40,11 @@ function createMockKv(initial = {}) {
   };
 }
 
-function createMockDb(initialRaces = []) {
+function createMockDb(initialRaces = [], initialNotes = []) {
   let nextId = initialRaces.reduce((m, r) => Math.max(m, r.id), 0) + 1;
-  const races = initialRaces.map((r) => ({ ...r }));
+  const races = initialRaces.map((r) => ({ target_time: null, ...r }));
   const metrics = [];
-  const notes = [];
+  const notes = initialNotes.map((n, i) => ({ id: i + 1, ...n }));
 
   const execSql = (sql, params) => {
     const norm = sql.replace(/\s+/g, " ").trim();
@@ -55,7 +55,7 @@ function createMockDb(initialRaces = []) {
       return { first: row ? { id: row.id } : null };
     }
 
-    if (norm.startsWith("SELECT id, distance_km, elevation_gain_m, deleted FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2))")) {
+    if (norm.startsWith("SELECT id, distance_km, elevation_gain_m, target_time, deleted FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2))")) {
       const [d, t] = params;
       const row = races.find((r) => r.race_date === d && r.title.trim().toLowerCase() === String(t).trim().toLowerCase());
       return { first: row ? { ...row } : null };
@@ -73,8 +73,32 @@ function createMockDb(initialRaces = []) {
       return { meta: { changes } };
     }
 
-    if (norm.startsWith("UPDATE races SET race_date = ?1, title = ?2, distance_km = ?3, elevation_gain_m = ?4, source = 'dashboard', updated_at = ?5 WHERE id = ?6")) {
-      const [d, t, dist, gain, updAt, id] = params;
+    if (norm.startsWith("UPDATE races SET deleted = 0,")) {
+      const [dist, gain, tt, src, updAt, id] = params;
+      const row = races.find((r) => r.id === id);
+      if (!row) return { meta: { changes: 0 } };
+      row.deleted = 0;
+      if (dist !== null && dist !== undefined) row.distance_km = dist;
+      if (gain !== null && gain !== undefined) row.elevation_gain_m = gain;
+      if (tt !== null && tt !== undefined) row.target_time = tt;
+      row.source = src;
+      row.updated_at = updAt;
+      return { meta: { changes: 1 } };
+    }
+
+    if (norm.startsWith("UPDATE races SET distance_km = COALESCE(?1, distance_km)")) {
+      const [dist, gain, tt, updAt, id] = params;
+      const row = races.find((r) => r.id === id);
+      if (!row) return { meta: { changes: 0 } };
+      if (dist !== null && dist !== undefined) row.distance_km = dist;
+      if (gain !== null && gain !== undefined) row.elevation_gain_m = gain;
+      if (tt !== null && tt !== undefined) row.target_time = tt;
+      row.updated_at = updAt;
+      return { meta: { changes: 1 } };
+    }
+
+    if (norm.startsWith("UPDATE races SET race_date = ?1, title = ?2, distance_km = ?3, elevation_gain_m = ?4, target_time = ?5, source = 'dashboard', updated_at = ?6 WHERE id = ?7")) {
+      const [d, t, dist, gain, tt, updAt, id] = params;
       const conflict = races.find((r) => r.id !== id && r.race_date === d && r.title === t);
       if (conflict) {
         throw new Error("SQLITE_CONSTRAINT: UNIQUE constraint failed: races.race_date, races.title");
@@ -85,6 +109,7 @@ function createMockDb(initialRaces = []) {
       row.title = t;
       row.distance_km = dist;
       row.elevation_gain_m = gain;
+      row.target_time = tt;
       row.source = "dashboard";
       row.updated_at = updAt;
       return { meta: { changes: 1 } };
@@ -100,13 +125,13 @@ function createMockDb(initialRaces = []) {
     }
 
     if (norm.startsWith("INSERT INTO races")) {
-      const [d, t, dist, gain, src, cAt, uAt] = params;
-      races.push({ id: nextId++, race_date: d, title: t, distance_km: dist, elevation_gain_m: gain, source: src, deleted: 0, created_at: cAt, updated_at: uAt });
+      const [d, t, dist, gain, tt, src, cAt, uAt] = params;
+      races.push({ id: nextId++, race_date: d, title: t, distance_km: dist, elevation_gain_m: gain, target_time: tt, source: src, deleted: 0, created_at: cAt, updated_at: uAt });
       return { meta: { changes: 1 } };
     }
 
-    if (norm.startsWith("SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0")) {
-      return { all: races.filter((r) => r.deleted === 0 && r.race_date >= params[0]).map((r) => ({ date: r.race_date, title: r.title, distance_km: r.distance_km, elevation_gain_m: r.elevation_gain_m, source: r.source })) };
+    if (norm.startsWith("SELECT race_date AS date, title, distance_km, elevation_gain_m, target_time, source FROM races WHERE deleted = 0")) {
+      return { all: races.filter((r) => r.deleted === 0 && r.race_date >= params[0]).map((r) => ({ date: r.race_date, title: r.title, distance_km: r.distance_km, elevation_gain_m: r.elevation_gain_m, target_time: r.target_time ?? null, source: r.source })) };
     }
 
     if (norm.startsWith("SELECT race_date AS date, title FROM races WHERE deleted = 1")) {
@@ -121,8 +146,21 @@ function createMockDb(initialRaces = []) {
       return { all: [...notes] };
     }
 
-    if (norm.startsWith("SELECT race_date, title, distance_km, elevation_gain_m FROM races")) {
+    if (norm.startsWith("SELECT race_date, title, distance_km, elevation_gain_m, target_time")) {
       return { all: races.filter((r) => r.deleted === 0) };
+    }
+
+    if (norm.startsWith("DELETE FROM runner_notes WHERE COALESCE(until_date, note_date) < ?1")) {
+      const cutoff = params[0];
+      let changes = 0;
+      for (let i = notes.length - 1; i >= 0; i--) {
+        const refDate = notes[i].until_date || notes[i].note_date;
+        if (refDate < cutoff) {
+          notes.splice(i, 1);
+          changes += 1;
+        }
+      }
+      return { meta: { changes } };
     }
 
     if (norm.startsWith("SELECT key, value FROM runner_settings")) {
@@ -139,6 +177,14 @@ function createMockDb(initialRaces = []) {
 
     if (norm.startsWith("SELECT date, rhr, hrv")) {
       return { all: [] };
+    }
+
+    if (norm.startsWith("SELECT date, vo2max, fitness_age")) {
+      return { all: [] };
+    }
+
+    if (norm.startsWith("SELECT AVG(primary_eph) AS avg_eph")) {
+      return { first: { avg_eph: null } };
     }
 
     if (norm.startsWith("INSERT INTO runner_notes")) {
@@ -447,4 +493,86 @@ test("POST /tg/webhook records notes and replies via Telegram API", async () => 
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("GET /apple-touch-icon.png and /manifest.json expose PWA PNG icon", async () => {
+  const iconRes = await worker.fetch(new Request("https://example.workers.dev/apple-touch-icon.png"), {}, {});
+  assert.equal(iconRes.status, 200);
+  assert.equal(iconRes.headers.get("content-type"), "image/png");
+  const iconBytes = new Uint8Array(await iconRes.arrayBuffer());
+  assert.equal(iconBytes[0], 0x89);
+  assert.equal(iconBytes[1], 0x50);
+
+  const manifestRes = await worker.fetch(new Request("https://example.workers.dev/manifest.json"), {}, {});
+  assert.equal(manifestRes.status, 200);
+  const manifest = await manifestRes.json();
+  assert.ok(manifest.icons.some((ic) => ic.src === "/apple-touch-icon.png" && ic.sizes === "180x180"));
+});
+
+test("GET /api/dashboard restores qa_history and POST /api/dashboard/races validates target_time", async () => {
+  const db = createMockDb();
+  const kv = createMockKv({
+    "qa_history:dashboard": JSON.stringify([
+      { q: "這週怎麼跑？", a: "先做 Zone 2 輕鬆跑" },
+    ]),
+  });
+  const env = { COACH_INGEST_SECRET: "top-secret", COACH_DB: db, COACH_KV: kv };
+  const headers = { "content-type": "application/json", "x-coach-secret": "top-secret" };
+
+  const dashRes = await worker.fetch(new Request("https://example.workers.dev/api/dashboard", { headers }), env, {});
+  assert.equal(dashRes.status, 200);
+  const dash = await dashRes.json();
+  assert.equal(dash.qa_history.length, 1);
+  assert.equal(dash.qa_history[0].q, "這週怎麼跑？");
+  assert.equal(dash.qa_history[0].a, "先做 Zone 2 輕鬆跑");
+
+  const badRace = await worker.fetch(
+    new Request("https://example.workers.dev/api/dashboard/races", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ race_date: "2026-12-20", title: "Bad Target", distance_km: 42.2, target_time: "invalid" }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(badRace.status, 400);
+
+  const okRace = await worker.fetch(
+    new Request("https://example.workers.dev/api/dashboard/races", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ race_date: "2026-12-20", title: "Taipei Mara", distance_km: 42.2, target_time: "3:30:00" }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(okRace.status, 200);
+  const okBody = await okRace.json();
+  assert.equal(okBody.result.target_time, "3:30:00");
+  assert.equal(db.races[0].target_time, "3:30:00");
+});
+
+test("POST /api/ingest prunes runner_notes expired more than 180 days ago", async () => {
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const db = createMockDb([], [
+    { note_date: "2020-01-01", until_date: null, note_type: "note", content: "old note", created_at: "2020-01-01T00:00:00Z" },
+    { note_date: "2020-01-01", until_date: today, note_type: "travel", content: "active long note", created_at: "2020-01-01T00:00:00Z" },
+  ]);
+  const kv = createMockKv();
+  const env = { COACH_INGEST_SECRET: "top-secret", COACH_DB: db, COACH_KV: kv };
+
+  const res = await worker.fetch(
+    new Request("https://example.workers.dev/api/ingest", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-coach-secret": "top-secret" },
+      body: JSON.stringify({ daily_metrics: { date: today, vo2max: 50.0 } }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.pruned_notes, 1);
+  assert.equal(db.notes.length, 1);
+  assert.equal(db.notes[0].content, "active long note");
 });

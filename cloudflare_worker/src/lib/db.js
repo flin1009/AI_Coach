@@ -12,11 +12,11 @@ export function extractPrescriptionSummary(aiAdvice) {
   return head.length > 750 ? `${head.slice(0, 750)}…` : head;
 }
 
-export async function upsertRaceInD1(env, { race_date, title, distance_km = null, elevation_gain_m = null, source = "manual" }) {
+export async function upsertRaceInD1(env, { race_date, title, distance_km = null, elevation_gain_m = null, target_time = null, source = "manual" }) {
   const nowIso = new Date().toISOString();
   const cleanTitle = title.trim();
   const existing = await env.COACH_DB.prepare(
-    "SELECT id, distance_km, elevation_gain_m, deleted FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2))"
+    "SELECT id, distance_km, elevation_gain_m, target_time, deleted FROM races WHERE race_date = ?1 AND lower(trim(title)) = lower(trim(?2))"
   )
     .bind(race_date, cleanTitle)
     .first();
@@ -24,14 +24,14 @@ export async function upsertRaceInD1(env, { race_date, title, distance_km = null
   if (existing) {
     if (existing.deleted === 1) {
       if (source === "repo") {
-        return { status: "deleted_skipped", race_date, title: cleanTitle, distance_km: existing.distance_km, elevation_gain_m: existing.elevation_gain_m };
+        return { status: "deleted_skipped", race_date, title: cleanTitle, distance_km: existing.distance_km, elevation_gain_m: existing.elevation_gain_m, target_time: existing.target_time ?? null };
       }
       await env.COACH_DB.prepare(
-        "UPDATE races SET deleted = 0, distance_km = COALESCE(?1, distance_km), elevation_gain_m = COALESCE(?2, elevation_gain_m), source = ?3, updated_at = ?4 WHERE id = ?5"
+        "UPDATE races SET deleted = 0, distance_km = COALESCE(?1, distance_km), elevation_gain_m = COALESCE(?2, elevation_gain_m), target_time = COALESCE(?3, target_time), source = ?4, updated_at = ?5 WHERE id = ?6"
       )
-        .bind(distance_km, elevation_gain_m, source, nowIso, existing.id)
+        .bind(distance_km, elevation_gain_m, target_time, source, nowIso, existing.id)
         .run();
-      return { status: "inserted", race_date, title: cleanTitle, distance_km: distance_km ?? existing.distance_km, elevation_gain_m: elevation_gain_m ?? existing.elevation_gain_m };
+      return { status: "inserted", race_date, title: cleanTitle, distance_km: distance_km ?? existing.distance_km, elevation_gain_m: elevation_gain_m ?? existing.elevation_gain_m, target_time: target_time ?? existing.target_time ?? null };
     }
     const needsDist =
       distance_km != null &&
@@ -39,23 +39,26 @@ export async function upsertRaceInD1(env, { race_date, title, distance_km = null
     const needsGain =
       elevation_gain_m != null &&
       (source === "repo" ? existing.elevation_gain_m == null : existing.elevation_gain_m !== elevation_gain_m);
-    if (needsDist || needsGain) {
+    const needsTarget =
+      target_time != null &&
+      (source === "repo" ? existing.target_time == null : existing.target_time !== target_time);
+    if (needsDist || needsGain || needsTarget) {
       await env.COACH_DB.prepare(
-        "UPDATE races SET distance_km = COALESCE(?1, distance_km), elevation_gain_m = COALESCE(?2, elevation_gain_m), updated_at = ?3 WHERE id = ?4"
+        "UPDATE races SET distance_km = COALESCE(?1, distance_km), elevation_gain_m = COALESCE(?2, elevation_gain_m), target_time = COALESCE(?3, target_time), updated_at = ?4 WHERE id = ?5"
       )
-        .bind(distance_km, elevation_gain_m, nowIso, existing.id)
+        .bind(distance_km, elevation_gain_m, target_time, nowIso, existing.id)
         .run();
-      return { status: "updated", race_date, title: cleanTitle, distance_km: distance_km ?? existing.distance_km, elevation_gain_m: elevation_gain_m ?? existing.elevation_gain_m };
+      return { status: "updated", race_date, title: cleanTitle, distance_km: distance_km ?? existing.distance_km, elevation_gain_m: elevation_gain_m ?? existing.elevation_gain_m, target_time: target_time ?? existing.target_time ?? null };
     }
-    return { status: "duplicate", race_date, title: cleanTitle, distance_km: existing.distance_km, elevation_gain_m: existing.elevation_gain_m };
+    return { status: "duplicate", race_date, title: cleanTitle, distance_km: existing.distance_km, elevation_gain_m: existing.elevation_gain_m, target_time: existing.target_time ?? null };
   }
 
   await env.COACH_DB.prepare(
-    "INSERT INTO races (race_date, title, distance_km, elevation_gain_m, source, deleted, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)"
+    "INSERT INTO races (race_date, title, distance_km, elevation_gain_m, target_time, source, deleted, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)"
   )
-    .bind(race_date, cleanTitle, distance_km, elevation_gain_m, source, nowIso, nowIso)
+    .bind(race_date, cleanTitle, distance_km, elevation_gain_m, target_time, source, nowIso, nowIso)
     .run();
-  return { status: "inserted", race_date, title: cleanTitle, distance_km, elevation_gain_m };
+  return { status: "inserted", race_date, title: cleanTitle, distance_km, elevation_gain_m, target_time };
 }
 
 export async function handleIngest(request, env) {
@@ -119,12 +122,24 @@ export async function handleIngest(request, env) {
           title: String(r.title),
           distance_km: r.distance_km ?? null,
           elevation_gain_m: r.elevation_gain_m ?? null,
+          target_time: r.target_time ?? null,
           source: r.source || "repo",
         });
         if (res.status === "inserted") seededRaces++;
       }
     }
   }
+
+  let prunedNotes = 0;
+  try {
+    const pruneCutoff = getTaipeiDateStr(-180);
+    const pruneRes = await env.COACH_DB.prepare(
+      "DELETE FROM runner_notes WHERE COALESCE(until_date, note_date) < ?1"
+    )
+      .bind(pruneCutoff)
+      .run();
+    prunedNotes = pruneRes?.meta?.changes || 0;
+  } catch {}
 
   if (env.COACH_KV) {
     const kvPayload = {
@@ -139,7 +154,7 @@ export async function handleIngest(request, env) {
     await env.COACH_KV.put("latest_context", JSON.stringify(kvPayload));
   }
 
-  return jsonResponse({ ok: true, seeded_races: seededRaces });
+  return jsonResponse({ ok: true, seeded_races: seededRaces, pruned_notes: prunedNotes });
 }
 
 export async function fetchHistorySummary(env, days = 90) {
@@ -173,7 +188,7 @@ export async function handleBootstrap(env) {
 
   const [racesRes, deletedRes, notesRes, settingsRes, historySummary, recentMetricsRes, latestRaw] = await Promise.all([
     env.COACH_DB.prepare(
-      "SELECT race_date AS date, title, distance_km, elevation_gain_m, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
+      "SELECT race_date AS date, title, distance_km, elevation_gain_m, target_time, source FROM races WHERE deleted = 0 AND race_date >= ?1 ORDER BY race_date ASC"
     )
       .bind(minDate)
       .all(),

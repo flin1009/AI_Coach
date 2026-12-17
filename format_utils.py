@@ -512,6 +512,22 @@ def format_yesterday_race_context(activity, yesterday_races):
     return False, ""
 
 
+def _format_target_pace(target_time, dist_km):
+    """將目標完賽時間 (H:MM 或 H:MM:SS) 與距離換算為均速字串 (mm:ss/km)"""
+    clean = str(target_time or "").strip()
+    if not clean or not dist_km or float(dist_km) <= 0:
+        return None
+    parts = clean.split(":")
+    if len(parts) not in (2, 3) or not all(p.isdigit() for p in parts):
+        return None
+    nums = [int(p) for p in parts]
+    total_sec = nums[0] * 3600 + nums[1] * 60 + (nums[2] if len(nums) == 3 else 0)
+    if total_sec < 600:
+        return None
+    sec_per_km = round(total_sec / float(dist_km))
+    return f"{sec_per_km // 60}:{sec_per_km % 60:02d}/km"
+
+
 def _format_race_line(race, status_label):
     """格式化單列賽事清單項目"""
     dist = race.get("distance_km")
@@ -525,7 +541,12 @@ def _format_race_line(race, status_label):
             gain_str = f" | +{gain_m}m (EP {ep:.1f})"
         else:
             gain_str = f" | +{gain_m}m"
-    return f"  - 🚩 {race['date']} ({status_label}) {race['title']}{dist_str}{gain_str}"
+    target_time = str(race.get("target_time") or "").strip()
+    target_str = ""
+    if target_time:
+        pace = _format_target_pace(target_time, dist)
+        target_str = f" | 目標 {target_time} (均速 {pace})" if pace else f" | 目標 {target_time}"
+    return f"  - 🚩 {race['date']} ({status_label}) {race['title']}{dist_str}{gain_str}{target_str}"
 
 
 def format_runner_notes(notes):
