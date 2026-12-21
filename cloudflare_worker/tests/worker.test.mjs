@@ -12,6 +12,7 @@ import {
   renderMagicLoginPostHtml,
 } from "../src/dashboard.js";
 import { calculateVdotPaces, cleanAiText, parseGpxStats } from "../src/lib/utils.js";
+import { resolveGeminiModels } from "../src/lib/gemini.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -695,6 +696,62 @@ test("POST /api/dashboard/strategy caches identical parameters for 6 hours", asy
     );
     assert.equal((await r2.json()).strategy, "策略第1版");
     assert.equal(fetchCount, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("resolveGeminiModels prioritizes explicit gemini-helium order and filters unavailable models", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        models: [
+          { name: "models/gemini-3.0-flash", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-helium", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  try {
+    const kv = createMockKv();
+    const models = await resolveGeminiModels({ COACH_KV: kv }, "fake-key", []);
+    assert.deepEqual(models, [
+      "gemini-helium",
+      "gemini-4-hydrogen",
+      "gemini-3.0-flash",
+      "gemini-2.5-flash",
+      "gemini-2.0-flash",
+    ]);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("resolveGeminiModels skips gemini-helium when absent or lacking generateContent", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        models: [
+          { name: "models/gemini-helium", supportedGenerationMethods: ["embedContent"] },
+          { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-3.0-flash", supportedGenerationMethods: ["generateContent"] },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  try {
+    const kv = createMockKv();
+    const models = await resolveGeminiModels({ COACH_KV: kv }, "fake-key", []);
+    assert.deepEqual(models, [
+      "gemini-4-hydrogen",
+      "gemini-3.0-flash",
+      "gemini-2.5-flash",
+      "gemini-2.0-flash",
+    ]);
   } finally {
     globalThis.fetch = origFetch;
   }

@@ -32,10 +32,19 @@ def get_genai_client():
         return None
     return genai.Client(api_key=GEMINI_API_KEY)
 
+# 顯式高效率主力模型優先序清單
+# Google 自 Helium 起改採非數字元素代號且不依原子序排列，models.list() 亦無發行時間欄位，
+# 故以顯式清單維護優先順序，執行時僅透過 models.list() 驗證可用性並過濾已下線模型。
+PREFERRED_FRONTIER_MODELS = [
+    "models/gemini-helium",
+    "models/gemini-4-hydrogen",
+]
+
 def detect_candidate_models(client):
     """
-    自動偵測可用高效率主力模型 (Flash / Hydrogen)，採用「跨世代多梯隊備援 (Cross-Generation Tiered Fallback)」：
-    - 梯隊 1 (各前瞻大世代最新 1 款)：依大版本由高到低，每個大世代 (>= 3.x) 取最新 1 款 (例如 4.x Hydrogen、3.x Flash)
+    自動偵測可用高效率主力模型 (Helium / Hydrogen / Flash)，採用「顯式優先序 + 跨世代多梯隊備援」：
+    - 梯隊 0 (顯式優先序)：依 PREFERRED_FRONTIER_MODELS 順序加入經 models.list() 確認可用的模型
+    - 梯隊 1 (各前瞻數字大世代最新 1 款)：依大版本由高到低，每個大世代 (>= 3.x) 取最新 1 款 (例如 3.x Flash)
     - 梯隊 2 (旗艦生產主力)：gemini-2.5-flash (經千錘百鍊的成熟主力)
     - 梯隊 3 (成熟備援)：gemini-2.0-flash (不同 TPU 機房集群，隔離 503 尖峰)
     - 梯隊 4 (經典高可用)：gemini-1.5-flash
@@ -86,6 +95,12 @@ def detect_candidate_models(client):
                 seen.add(key)
                 full_name = raw_name if raw_name.startswith("models/") else f"models/{raw_name}"
                 candidates.append(full_name)
+
+        # 0. 顯式優先序清單：僅納入經 models.list() 確認支援 generateContent 的可用模型
+        for preferred in PREFERRED_FRONTIER_MODELS:
+            preferred_key = preferred.lower().replace("models/", "")
+            if preferred_key in available_names:
+                add_candidate(preferred)
 
         if discovered:
             # 依版本高到低排序（同版本優先選名稱較短的正式代號）

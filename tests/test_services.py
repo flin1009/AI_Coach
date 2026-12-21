@@ -79,16 +79,49 @@ class TestAIService(unittest.TestCase):
             self._make_model("models/gemini-2.0-flash"),
             self._make_model("models/gemini-2.0-flash-lite"),
             self._make_model("models/gemini-flash-latest"),
-            # Notice gemini-1.5-flash is intentionally absent (retired)
+            # Notice gemini-1.5-flash and gemini-helium are intentionally absent
         ]
 
         candidates = ai_service.detect_candidate_models(mock_client)
         self.assertEqual(candidates[0], "models/gemini-4-hydrogen")
         self.assertEqual(candidates[1], "models/gemini-3.0-flash")
+        self.assertNotIn("models/gemini-helium", candidates)
         self.assertNotIn("models/gemini-4-hydrogen-lite", candidates)
         self.assertNotIn("models/gemini-3.0-flash-image", candidates)
         self.assertNotIn("models/gemini-1.5-flash", candidates)
         self.assertIn("models/gemini-2.5-flash", candidates)
+
+    def test_detect_candidate_models_prefers_explicit_helium_order(self):
+        mock_client = MagicMock()
+        mock_client.models.list.return_value = [
+            self._make_model("models/gemini-3.0-flash"),
+            self._make_model("models/gemini-4-hydrogen"),
+            self._make_model("models/gemini-helium"),
+            self._make_model("models/gemini-2.5-flash"),
+        ]
+
+        candidates = ai_service.detect_candidate_models(mock_client)
+        self.assertEqual(
+            candidates,
+            [
+                "models/gemini-helium",
+                "models/gemini-4-hydrogen",
+                "models/gemini-3.0-flash",
+                "models/gemini-2.5-flash",
+            ],
+        )
+
+    def test_detect_candidate_models_skips_helium_without_generate_content(self):
+        mock_client = MagicMock()
+        mock_client.models.list.return_value = [
+            self._make_model("models/gemini-helium", actions=("embedContent",)),
+            self._make_model("models/gemini-4-hydrogen"),
+            self._make_model("models/gemini-2.5-flash"),
+        ]
+
+        candidates = ai_service.detect_candidate_models(mock_client)
+        self.assertNotIn("models/gemini-helium", candidates)
+        self.assertEqual(candidates[0], "models/gemini-4-hydrogen")
 
     def test_invoke_models_immediate_failover_on_404_and_retry_on_503(self):
         mock_client = MagicMock()

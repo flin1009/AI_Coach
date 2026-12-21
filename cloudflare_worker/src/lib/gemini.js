@@ -19,6 +19,13 @@ const QA_HISTORY_MAX_TURNS = 4;
 const STRATEGY_CACHE_TTL_SEC = 21600; // 6 hours
 const GEMINI_TIMEOUT_MS = 12000;
 
+// Explicit priority order for element-named models (Google dropped numeric prefixes
+// and models.list() has no release date field, so we only use it to verify availability).
+const PREFERRED_FRONTIER_MODELS = [
+  "gemini-helium",
+  "gemini-4-hydrogen",
+];
+
 export async function resolveGeminiModels(env, geminiKey, syncedModels) {
   const clean = (list) =>
     [...new Set((list || []).map((m) => String(m || "").replace(/^models\//, "").trim()).filter(Boolean))];
@@ -38,10 +45,12 @@ export async function resolveGeminiModels(env, geminiKey, syncedModels) {
     const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`);
     if (resp.ok) {
       const data = await resp.json();
+      const availableNames = new Set();
       const byGen = new Map();
       for (const m of data.models || []) {
         if (!Array.isArray(m.supportedGenerationMethods) || !m.supportedGenerationMethods.includes("generateContent")) continue;
         const name = String(m.name || "").replace(/^models\//, "");
+        availableNames.add(name.toLowerCase());
         if (!/(flash|hydrogen)/i.test(name) || /(image|tts|audio|live|thinking)/i.test(name)) continue;
         const verM = /gemini-(\d+)(?:\.(\d+))?/i.exec(name);
         if (!verM) continue;
@@ -50,7 +59,9 @@ export async function resolveGeminiModels(env, geminiKey, syncedModels) {
         const prev = byGen.get(major);
         if (!prev || score > prev.score) byGen.set(major, { name, score });
       }
-      const dynamic = [...byGen.entries()].sort((a, b) => b[0] - a[0]).map((e) => e[1].name);
+      const preferred = PREFERRED_FRONTIER_MODELS.filter((m) => availableNames.has(m.toLowerCase()));
+      const versioned = [...byGen.entries()].sort((a, b) => b[0] - a[0]).map((e) => e[1].name);
+      const dynamic = clean([...preferred, ...versioned]);
       if (dynamic.length > 0) {
         if (env.COACH_KV) await env.COACH_KV.put("models_cache", JSON.stringify(dynamic), { expirationTtl: 21600 });
         return clean([...dynamic, ...fallback]);
